@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -299,8 +298,8 @@ func TestThreadLifecycleRejectsInvalidInputs(t *testing.T) {
 	if _, err := thread.SetName(ctx, ""); err == nil {
 		t.Fatalf("expected empty name error")
 	}
-	if _, _, err := thread.Fork(ctx, ThreadForkOptions{ApprovalPolicy: json.RawMessage("{bad")}); err == nil {
-		t.Fatalf("expected invalid approval policy error")
+	if _, _, err := thread.Fork(ctx, ThreadForkOptions{ApprovalPolicy: ApprovalPolicyNever, ApprovalGranular: &protocol.GranularAskForApproval{}}); err == nil {
+		t.Fatalf("expected conflicting approval options error")
 	}
 
 	var nilThread *Thread

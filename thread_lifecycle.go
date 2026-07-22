@@ -180,13 +180,19 @@ func (t *Thread) Compact(ctx context.Context, opts ThreadCompactOptions) (*proto
 
 // ThreadForkOptions configures a thread/fork request.
 type ThreadForkOptions struct {
-	Model                 string
-	ModelProvider         string
-	ServiceTier           string
-	LastTurnID            string
-	Cwd                   string
-	ApprovalPolicy        any
-	Sandbox               any
+	Model         string
+	ModelProvider string
+	ServiceTier   string
+	LastTurnID    string
+	Cwd           string
+	// ApprovalPolicy is the simple approval-policy preset; empty keeps the
+	// server default. For the granular form set ApprovalGranular instead
+	// (exactly one of the two).
+	ApprovalPolicy ApprovalPolicy
+	// ApprovalGranular is the granular approval-policy object.
+	ApprovalGranular *protocol.GranularAskForApproval
+	// Sandbox is the sandbox mode preset; empty keeps the server default.
+	Sandbox               SandboxMode
 	Config                map[string]any
 	BaseInstructions      string
 	DeveloperInstructions string
@@ -217,15 +223,14 @@ func (o ThreadForkOptions) toParams(threadID string) (protocol.ThreadForkParams,
 	if o.Cwd != "" {
 		params.Cwd = stringPtr(o.Cwd)
 	}
-	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", o.ApprovalPolicy); err != nil {
+	if policy, err := approvalPolicyParam(o.ApprovalPolicy, o.ApprovalGranular); err != nil {
 		return params, err
 	} else if policy != nil {
 		params.ApprovalPolicy = policy
 	}
-	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.Sandbox); err != nil {
-		return params, err
-	} else if mode != nil {
-		params.Sandbox = mode
+	if o.Sandbox != "" {
+		mode := o.Sandbox
+		params.Sandbox = &mode
 	}
 	if o.Config != nil {
 		config := o.Config
