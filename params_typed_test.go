@@ -62,3 +62,32 @@ func TestTurnParamsTypedEffort(t *testing.T) {
 		t.Error("non-string effort accepted, want error")
 	}
 }
+
+func TestTurnParamsTypedApprovalPolicy(t *testing.T) {
+	// A facade constant string converts to the preset form.
+	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: ApprovalPolicyNever})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.ApprovalPolicy == nil || params.ApprovalPolicy.Preset != protocol.AskForApprovalNever {
+		t.Fatalf("ApprovalPolicy = %+v", params.ApprovalPolicy)
+	}
+
+	// A granular object converts to the granular form.
+	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		ApprovalPolicy: map[string]any{"granular": map[string]any{
+			"mcp_elicitations": true, "rules": true, "sandbox_approval": false,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.ApprovalPolicy == nil || params.ApprovalPolicy.Granular == nil || !params.ApprovalPolicy.Granular.Rules {
+		t.Fatalf("ApprovalPolicy = %+v", params.ApprovalPolicy)
+	}
+
+	// Garbage fails at build time, not at the server.
+	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: 42}); err == nil {
+		t.Error("numeric approval policy accepted, want error")
+	}
+}

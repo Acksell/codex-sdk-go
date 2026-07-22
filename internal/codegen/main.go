@@ -28,6 +28,24 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+
+	// CODEX_SCHEMA_DIR points at a pre-exported schema directory (the output
+	// of `codex app-server generate-json-schema`), skipping the cargo export
+	// so regeneration works without a Rust toolchain or codex checkout.
+	// CODEX_COMMIT and CODEX_VERSION supply the values normally read from
+	// the codex source tree.
+	if schemaDir := os.Getenv("CODEX_SCHEMA_DIR"); schemaDir != "" {
+		codexCommit := os.Getenv("CODEX_COMMIT")
+		codexVersion := os.Getenv("CODEX_VERSION")
+		if codexCommit == "" || codexVersion == "" {
+			fatal(fmt.Errorf("CODEX_SCHEMA_DIR requires CODEX_COMMIT and CODEX_VERSION"))
+		}
+		if err := runGeneration(schemaDir, sdkRoot, codexCommit, codexVersion); err != nil {
+			fatal(err)
+		}
+		return
+	}
+
 	codexRoot, err := codexRepoRoot(sdkRoot)
 	if err != nil {
 		fatal(err)
@@ -65,19 +83,24 @@ func main() {
 	if err := exportSchemas(codexSourceRoot, schemaDir); err != nil {
 		fatal(err)
 	}
-	if err := validateUnionInventory(schemaDir); err != nil {
+	if err := runGeneration(schemaDir, sdkRoot, codexCommit, codexVersion); err != nil {
 		fatal(err)
+	}
+}
+
+// runGeneration runs every generation step against an exported schema
+// directory.
+func runGeneration(schemaDir, sdkRoot, codexCommit, codexVersion string) error {
+	if err := validateUnionInventory(schemaDir); err != nil {
+		return err
 	}
 	if _, err := collectDiscriminatedUnions(schemaDir, true); err != nil {
-		fatal(err)
+		return err
 	}
 	if err := generateProtocolTypes(schemaDir, sdkRoot, codexCommit, codexVersion); err != nil {
-		fatal(err)
+		return err
 	}
-
-	if err := generateRPCStubs(schemaDir, sdkRoot, codexCommit); err != nil {
-		fatal(err)
-	}
+	return generateRPCStubs(schemaDir, sdkRoot, codexCommit)
 }
 
 func exportSchemas(codexRoot, outDir string) error {
@@ -1642,6 +1665,8 @@ func paramsType(name string) string {
 func manualProtocolTypes() map[string]struct{} {
 	return map[string]struct{}{
 		"ApplyPatchApprovalParams":                {},
+		"AskForApproval":                          {},
+		"ReasoningSummary":                        {},
 		"ApplyPatchApprovalResponse":              {},
 		"CommandExecutionRequestApprovalParams":   {},
 		"CommandExecutionRequestApprovalResponse": {},

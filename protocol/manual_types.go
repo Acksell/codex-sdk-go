@@ -1,6 +1,10 @@
 package protocol
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+)
 
 // Thread represents a minimal thread descriptor used in thread responses.
 type Thread struct {
@@ -26,7 +30,7 @@ type ThreadStartParams struct {
 	ModelProvider         *string         `json:"modelProvider,omitempty"`
 	ServiceTier           *string         `json:"serviceTier,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
-	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
+	ApprovalPolicy        *AskForApproval `json:"approvalPolicy,omitempty"`
 	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	ServiceName           *string         `json:"serviceName,omitempty"`
@@ -43,7 +47,7 @@ type ThreadResumeParams struct {
 	ModelProvider         *string         `json:"modelProvider,omitempty"`
 	ServiceTier           *string         `json:"serviceTier,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
-	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
+	ApprovalPolicy        *AskForApproval `json:"approvalPolicy,omitempty"`
 	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	BaseInstructions      *string         `json:"baseInstructions,omitempty"`
@@ -60,7 +64,7 @@ type ThreadForkParams struct {
 	ServiceTier           *string         `json:"serviceTier,omitempty"`
 	LastTurnID            *string         `json:"lastTurnId,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
-	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
+	ApprovalPolicy        *AskForApproval `json:"approvalPolicy,omitempty"`
 	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	BaseInstructions      *string         `json:"baseInstructions,omitempty"`
@@ -78,15 +82,15 @@ type TurnStartParams struct {
 	Input               []TurnStartParamsInputElem `json:"input"`
 	ClientUserMessageID *string                    `json:"clientUserMessageId,omitempty"`
 	Cwd                 *string                    `json:"cwd,omitempty"`
-	ApprovalPolicy      json.RawMessage            `json:"approvalPolicy,omitempty"`
+	ApprovalPolicy      *AskForApproval            `json:"approvalPolicy,omitempty"`
 	SandboxPolicy       json.RawMessage            `json:"sandboxPolicy,omitempty"`
 	Model               *string                    `json:"model,omitempty"`
 	ServiceTier         *string                    `json:"serviceTier,omitempty"`
 	Effort              *ReasoningEffort           `json:"effort,omitempty"`
 	// TODO: type as *ReasoningSummary once the generated interface{} fallback
 	// is overridden via manualProtocolTypes (needs a full-pipeline regen).
-	Summary      json.RawMessage `json:"summary,omitempty"`
-	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	Summary      *ReasoningSummary `json:"summary,omitempty"`
+	OutputSchema json.RawMessage   `json:"outputSchema,omitempty"`
 }
 
 // TurnSteerParamsInputElem is retained for source compatibility.
@@ -240,4 +244,84 @@ type PermissionsRequestApprovalParams struct {
 type PermissionsRequestApprovalResponse struct {
 	Permissions interface{} `json:"permissions"`
 	Scope       interface{} `json:"scope,omitempty"`
+}
+
+// ReasoningSummary selects the reasoning-summary mode. The schema models it
+// as a oneOf of two string enums, which the struct generator cannot express;
+// on the wire it is a plain string.
+type ReasoningSummary string
+
+const (
+	ReasoningSummaryAuto     ReasoningSummary = "auto"
+	ReasoningSummaryConcise  ReasoningSummary = "concise"
+	ReasoningSummaryDetailed ReasoningSummary = "detailed"
+	ReasoningSummaryNone     ReasoningSummary = "none"
+)
+
+// AskForApprovalPreset is a simple approval-policy preset name.
+type AskForApprovalPreset string
+
+const (
+	AskForApprovalUntrusted AskForApprovalPreset = "untrusted"
+	AskForApprovalOnRequest AskForApprovalPreset = "on-request"
+	AskForApprovalNever     AskForApprovalPreset = "never"
+)
+
+// GranularAskForApproval configures per-capability approval behavior.
+type GranularAskForApproval struct {
+	McpElicitations    bool `json:"mcp_elicitations"`
+	RequestPermissions bool `json:"request_permissions,omitempty,omitzero"`
+	Rules              bool `json:"rules"`
+	SandboxApproval    bool `json:"sandbox_approval"`
+	SkillApproval      bool `json:"skill_approval,omitempty,omitzero"`
+}
+
+// AskForApproval is the approval policy: either a simple preset name or a
+// granular policy. Set exactly one field. On the wire the preset form is a
+// bare string and the granular form is {"granular": {...}} — the two are
+// distinguished by JSON token type, not a discriminator field.
+type AskForApproval struct {
+	Preset   AskForApprovalPreset
+	Granular *GranularAskForApproval
+}
+
+func (a AskForApproval) MarshalJSON() ([]byte, error) {
+	switch {
+	case a.Preset != "" && a.Granular != nil:
+		return nil, fmt.Errorf("AskForApproval: both Preset and Granular set, want exactly one")
+	case a.Granular != nil:
+		return json.Marshal(map[string]*GranularAskForApproval{"granular": a.Granular})
+	case a.Preset != "":
+		return json.Marshal(string(a.Preset))
+	}
+	return nil, fmt.Errorf("AskForApproval: no field set")
+}
+
+func (a *AskForApproval) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return fmt.Errorf("AskForApproval: empty payload")
+	}
+	switch trimmed[0] {
+	case '"':
+		var preset string
+		if err := json.Unmarshal(data, &preset); err != nil {
+			return err
+		}
+		*a = AskForApproval{Preset: AskForApprovalPreset(preset)}
+		return nil
+	case '{':
+		var wrapper struct {
+			Granular *GranularAskForApproval `json:"granular"`
+		}
+		if err := json.Unmarshal(data, &wrapper); err != nil {
+			return err
+		}
+		if wrapper.Granular == nil {
+			return fmt.Errorf("AskForApproval: object form requires \"granular\"")
+		}
+		*a = AskForApproval{Granular: wrapper.Granular}
+		return nil
+	}
+	return fmt.Errorf("AskForApproval: want a string or an object")
 }

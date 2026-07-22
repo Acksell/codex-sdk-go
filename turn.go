@@ -299,10 +299,10 @@ func buildTurnParams(threadID string, inputs []Input, opts *TurnOptions) (protoc
 	if opts.ClientUserMessageID != "" {
 		params.ClientUserMessageID = stringPtr(opts.ClientUserMessageID)
 	}
-	if raw, err := normalizeJSONValue("approvalPolicy", opts.ApprovalPolicy); err != nil {
+	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", opts.ApprovalPolicy); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.ApprovalPolicy = raw
+	} else if policy != nil {
+		params.ApprovalPolicy = policy
 	}
 	if raw, err := normalizeJSONValue("sandboxPolicy", opts.SandboxPolicy); err != nil {
 		return params, err
@@ -320,10 +320,10 @@ func buildTurnParams(threadID string, inputs []Input, opts *TurnOptions) (protoc
 	} else if effort != nil {
 		params.Effort = effort
 	}
-	if raw, err := normalizeJSONValue("summary", opts.Summary); err != nil {
+	if summary, err := typedParam[protocol.ReasoningSummary]("summary", opts.Summary); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.Summary = raw
+	} else if summary != nil {
+		params.Summary = summary
 	}
 	if raw, err := normalizeJSONValue("outputSchema", opts.OutputSchema); err != nil {
 		return params, err
