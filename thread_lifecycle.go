@@ -222,10 +222,10 @@ func (o ThreadForkOptions) toParams(threadID string) (protocol.ThreadForkParams,
 	} else if raw != nil {
 		params.ApprovalPolicy = raw
 	}
-	if raw, err := normalizeJSONValue("sandbox", o.Sandbox); err != nil {
+	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.Sandbox); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.Sandbox = raw
+	} else if mode != nil {
+		params.Sandbox = mode
 	}
 	if o.Config != nil {
 		config := o.Config

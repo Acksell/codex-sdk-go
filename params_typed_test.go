@@ -1,0 +1,64 @@
+package codex
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/pmenglund/codex-sdk-go/protocol"
+)
+
+func TestThreadParamsTypedSandbox(t *testing.T) {
+	params, err := ThreadStartOptions{SandboxPolicy: SandboxModeReadOnly}.toParams()
+	if err != nil {
+		t.Fatalf("toParams: %v", err)
+	}
+	if params.Sandbox == nil || *params.Sandbox != protocol.SandboxModeReadOnly {
+		t.Fatalf("Sandbox = %v", params.Sandbox)
+	}
+	wire, err := json.Marshal(params)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(wire), `"sandbox":"read-only"`) {
+		t.Errorf("wire = %s", wire)
+	}
+
+	// Plain strings keep working through the any-typed option.
+	resume, err := ThreadResumeOptions{ThreadID: "t", Sandbox: "workspace-write"}.toParams()
+	if err != nil {
+		t.Fatalf("toParams: %v", err)
+	}
+	if resume.Sandbox == nil || *resume.Sandbox != protocol.SandboxModeWorkspaceWrite {
+		t.Fatalf("Sandbox = %v", resume.Sandbox)
+	}
+
+	// Unset stays omitted.
+	resume, err = ThreadResumeOptions{ThreadID: "t"}.toParams()
+	if err != nil {
+		t.Fatalf("toParams: %v", err)
+	}
+	if resume.Sandbox != nil {
+		t.Errorf("unset Sandbox = %v, want nil", resume.Sandbox)
+	}
+	wire, _ = json.Marshal(resume)
+	if strings.Contains(string(wire), "sandbox") {
+		t.Errorf("wire carries sandbox despite unset option: %s", wire)
+	}
+}
+
+func TestTurnParamsTypedEffort(t *testing.T) {
+	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{Effort: ReasoningEffortLow})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.Effort == nil || *params.Effort != protocol.ReasoningEffort("low") {
+		t.Fatalf("Effort = %v", params.Effort)
+	}
+
+	// A value that cannot be an effort fails loudly instead of passing
+	// through as raw bytes.
+	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{Effort: map[string]any{"x": 1}}); err == nil {
+		t.Error("non-string effort accepted, want error")
+	}
+}
