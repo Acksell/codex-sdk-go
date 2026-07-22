@@ -91,3 +91,35 @@ func TestTurnParamsTypedApprovalPolicy(t *testing.T) {
 		t.Error("numeric approval policy accepted, want error")
 	}
 }
+
+func TestTurnParamsTypedSandboxPolicy(t *testing.T) {
+	// Typed union construction flows straight through.
+	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		SandboxPolicy: protocol.SandboxPolicy{WorkspaceWrite: &protocol.WorkspaceWriteSandboxPolicy{NetworkAccess: true}},
+	})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.SandboxPolicy == nil || params.SandboxPolicy.WorkspaceWrite == nil || !params.SandboxPolicy.WorkspaceWrite.NetworkAccess {
+		t.Fatalf("SandboxPolicy = %+v", params.SandboxPolicy)
+	}
+
+	// Tagged maps keep working.
+	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		SandboxPolicy: map[string]any{"type": "dangerFullAccess"},
+	})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.SandboxPolicy == nil || params.SandboxPolicy.DangerFullAccess == nil {
+		t.Fatalf("SandboxPolicy = %+v", params.SandboxPolicy)
+	}
+
+	// A bare SandboxMode string was never valid on this field (the server
+	// rejects it); it now fails at params-build time with a local error.
+	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		SandboxPolicy: SandboxModeWorkspaceWrite,
+	}); err == nil {
+		t.Error("bare mode string accepted, want error")
+	}
+}

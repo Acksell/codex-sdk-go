@@ -304,10 +304,10 @@ func buildTurnParams(threadID string, inputs []Input, opts *TurnOptions) (protoc
 	} else if policy != nil {
 		params.ApprovalPolicy = policy
 	}
-	if raw, err := normalizeJSONValue("sandboxPolicy", opts.SandboxPolicy); err != nil {
+	if policy, err := typedParam[protocol.SandboxPolicy]("sandboxPolicy", opts.SandboxPolicy); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.SandboxPolicy = raw
+	} else if policy != nil {
+		params.SandboxPolicy = policy
 	}
 	if opts.Model != "" {
 		params.Model = stringPtr(opts.Model)
