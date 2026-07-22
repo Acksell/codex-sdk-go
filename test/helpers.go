@@ -240,7 +240,7 @@ func LiveTurnOptions(t testing.TB) *codex.TurnOptions {
 	opts := &codex.TurnOptions{
 		Cwd:            t.TempDir(),
 		ApprovalPolicy: codex.ApprovalPolicyNever,
-		SandboxPolicy:  map[string]any{"type": "readOnly"},
+		SandboxPolicy:  protocol.SandboxPolicy{ReadOnly: &protocol.ReadOnlySandboxPolicy{}},
 	}
 	if model := os.Getenv("CODEX_E2E_MODEL"); model != "" {
 		opts.Model = model

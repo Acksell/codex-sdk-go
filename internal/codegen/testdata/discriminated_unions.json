@@ -2,10 +2,10 @@
   "definitions": {
     "SandboxPolicy": {
       "oneOf": [
-        {"properties": {"type": {"enum": ["dangerFullAccess"]}}},
-        {"properties": {"type": {"enum": ["readOnly"]}}},
-        {"properties": {"type": {"enum": ["externalSandbox"]}}},
-        {"properties": {"type": {"enum": ["workspaceWrite"]}, "writableRoots": {"type": "array", "items": {"type": "string"}}}}
+        {"title": "DangerFullAccessSandboxPolicy", "type": "object", "required": ["type"], "properties": {"type": {"enum": ["dangerFullAccess"]}}},
+        {"title": "ReadOnlySandboxPolicy", "type": "object", "required": ["type"], "properties": {"type": {"enum": ["readOnly"]}, "networkAccess": {"default": false, "type": "boolean"}}},
+        {"title": "ExternalSandboxSandboxPolicy", "type": "object", "required": ["type"], "properties": {"type": {"enum": ["externalSandbox"]}, "networkAccess": {"default": "restricted", "allOf": [{"$ref": "#/definitions/NetworkAccess"}]}}},
+        {"title": "WorkspaceWriteSandboxPolicy", "type": "object", "required": ["type"], "properties": {"type": {"enum": ["workspaceWrite"]}, "writableRoots": {"default": [], "type": "array", "items": {"$ref": "#/definitions/AbsolutePathBuf"}}, "networkAccess": {"default": false, "type": "boolean"}, "excludeTmpdirEnvVar": {"default": false, "type": "boolean"}, "excludeSlashTmp": {"default": false, "type": "boolean"}}}
       ]
     },
     "UserInput": {

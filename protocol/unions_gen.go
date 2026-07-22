@@ -50,8 +50,29 @@ const (
 	AccountKindChatgpt       AccountKind = "chatgpt"
 )
 
-// Account preserves the complete JSON payload for a discriminated union.
+// AmazonBedrockAccount is the "amazonBedrock" variant of Account; the "type" discriminator is added during marshaling.
+type AmazonBedrockAccount struct {
+	CredentialSource AmazonBedrockCredentialSource `json:"credentialSource,omitempty,omitzero"`
+}
+
+// ApiKeyAccount is the "apiKey" variant of Account; the "type" discriminator is added during marshaling.
+type ApiKeyAccount struct {
+}
+
+// ChatgptAccount is the "chatgpt" variant of Account; the "type" discriminator is added during marshaling.
+type ChatgptAccount struct {
+	Email    *string  `json:"email"`
+	PlanType PlanType `json:"planType"`
+}
+
+// Account is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type Account struct {
+	AmazonBedrock *AmazonBedrockAccount
+	ApiKey        *ApiKeyAccount
+	Chatgpt       *ChatgptAccount
+
 	kind AccountKind
 	raw  json.RawMessage
 }
@@ -72,41 +93,105 @@ func (value *Account) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode Account: %w", err)
 	}
+	*value = Account{kind: AccountKind(kind), raw: raw}
 	switch AccountKind(kind) {
 	case AccountKindAmazonBedrock:
 		if err := requireDiscriminatedUnionFields(raw, "Account", kind, "type"); err != nil {
 			return err
 		}
+		var variant AmazonBedrockAccount
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode Account variant amazonBedrock: %w", err)
+		}
+		value.AmazonBedrock = &variant
 	case AccountKindApiKey:
 		if err := requireDiscriminatedUnionFields(raw, "Account", kind, "type"); err != nil {
 			return err
 		}
+		var variant ApiKeyAccount
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode Account variant apiKey: %w", err)
+		}
+		value.ApiKey = &variant
 	case AccountKindChatgpt:
 		if err := requireDiscriminatedUnionFields(raw, "Account", kind, "email", "planType", "type"); err != nil {
 			return err
 		}
+		var variant ChatgptAccount
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode Account variant chatgpt: %w", err)
+		}
+		value.Chatgpt = &variant
 	}
-	value.kind = AccountKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value Account) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind AccountKind
+	count := 0
+	if value.AmazonBedrock != nil {
+		payload = value.AmazonBedrock
+		kind = AccountKindAmazonBedrock
+		count++
+	}
+	if value.ApiKey != nil {
+		payload = value.ApiKey
+		kind = AccountKindApiKey
+		count++
+	}
+	if value.Chatgpt != nil {
+		payload = value.Chatgpt
+		kind = AccountKindChatgpt
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("Account: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value Account) Kind() AccountKind { return value.kind }
+func (value Account) Kind() AccountKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.AmazonBedrock != nil {
+		return AccountKindAmazonBedrock
+	}
+	if value.ApiKey != nil {
+		return AccountKindApiKey
+	}
+	if value.Chatgpt != nil {
+		return AccountKindChatgpt
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value Account) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value Account) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case AccountKindAmazonBedrock:
 		return true
 	case AccountKindApiKey:
@@ -126,8 +211,23 @@ const (
 	AgentMessageInputContentKindInputText        AgentMessageInputContentKind = "input_text"
 )
 
-// AgentMessageInputContent preserves the complete JSON payload for a discriminated union.
+// EncryptedContentAgentMessageInputContent is the "encrypted_content" variant of AgentMessageInputContent; the "type" discriminator is added during marshaling.
+type EncryptedContentAgentMessageInputContent struct {
+	EncryptedContent string `json:"encrypted_content"`
+}
+
+// InputTextAgentMessageInputContent is the "input_text" variant of AgentMessageInputContent; the "type" discriminator is added during marshaling.
+type InputTextAgentMessageInputContent struct {
+	Text string `json:"text"`
+}
+
+// AgentMessageInputContent is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type AgentMessageInputContent struct {
+	EncryptedContent *EncryptedContentAgentMessageInputContent
+	InputText        *InputTextAgentMessageInputContent
+
 	kind AgentMessageInputContentKind
 	raw  json.RawMessage
 }
@@ -148,39 +248,90 @@ func (value *AgentMessageInputContent) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode AgentMessageInputContent: %w", err)
 	}
+	*value = AgentMessageInputContent{kind: AgentMessageInputContentKind(kind), raw: raw}
 	switch AgentMessageInputContentKind(kind) {
 	case AgentMessageInputContentKindEncryptedContent:
 		if err := requireDiscriminatedUnionFields(raw, "AgentMessageInputContent", kind, "encrypted_content", "type"); err != nil {
 			return err
 		}
+		var variant EncryptedContentAgentMessageInputContent
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode AgentMessageInputContent variant encrypted_content: %w", err)
+		}
+		value.EncryptedContent = &variant
 	case AgentMessageInputContentKindInputText:
 		if err := requireDiscriminatedUnionFields(raw, "AgentMessageInputContent", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant InputTextAgentMessageInputContent
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode AgentMessageInputContent variant input_text: %w", err)
+		}
+		value.InputText = &variant
 	}
-	value.kind = AgentMessageInputContentKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value AgentMessageInputContent) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind AgentMessageInputContentKind
+	count := 0
+	if value.EncryptedContent != nil {
+		payload = value.EncryptedContent
+		kind = AgentMessageInputContentKindEncryptedContent
+		count++
+	}
+	if value.InputText != nil {
+		payload = value.InputText
+		kind = AgentMessageInputContentKindInputText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("AgentMessageInputContent: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value AgentMessageInputContent) Kind() AgentMessageInputContentKind { return value.kind }
+func (value AgentMessageInputContent) Kind() AgentMessageInputContentKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.EncryptedContent != nil {
+		return AgentMessageInputContentKindEncryptedContent
+	}
+	if value.InputText != nil {
+		return AgentMessageInputContentKindInputText
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value AgentMessageInputContent) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value AgentMessageInputContent) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case AgentMessageInputContentKindEncryptedContent:
 		return true
 	case AgentMessageInputContentKindInputText:
@@ -867,8 +1018,40 @@ const (
 	CommandActionKindUnknown   CommandActionKind = "unknown"
 )
 
-// CommandAction preserves the complete JSON payload for a discriminated union.
+// ListFilesCommandAction is the "listFiles" variant of CommandAction; the "type" discriminator is added during marshaling.
+type ListFilesCommandAction struct {
+	Command string  `json:"command"`
+	Path    *string `json:"path,omitempty,omitzero"`
+}
+
+// ReadCommandAction is the "read" variant of CommandAction; the "type" discriminator is added during marshaling.
+type ReadCommandAction struct {
+	Command string          `json:"command"`
+	Name    string          `json:"name"`
+	Path    AbsolutePathBuf `json:"path"`
+}
+
+// SearchCommandAction is the "search" variant of CommandAction; the "type" discriminator is added during marshaling.
+type SearchCommandAction struct {
+	Command string  `json:"command"`
+	Path    *string `json:"path,omitempty,omitzero"`
+	Query   *string `json:"query,omitempty,omitzero"`
+}
+
+// UnknownCommandAction is the "unknown" variant of CommandAction; the "type" discriminator is added during marshaling.
+type UnknownCommandAction struct {
+	Command string `json:"command"`
+}
+
+// CommandAction is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type CommandAction struct {
+	ListFiles *ListFilesCommandAction
+	Read      *ReadCommandAction
+	Search    *SearchCommandAction
+	Unknown   *UnknownCommandAction
+
 	kind CommandActionKind
 	raw  json.RawMessage
 }
@@ -889,47 +1072,124 @@ func (value *CommandAction) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode CommandAction: %w", err)
 	}
+	*value = CommandAction{kind: CommandActionKind(kind), raw: raw}
 	switch CommandActionKind(kind) {
 	case CommandActionKindListFiles:
 		if err := requireDiscriminatedUnionFields(raw, "CommandAction", kind, "command", "type"); err != nil {
 			return err
 		}
+		var variant ListFilesCommandAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode CommandAction variant listFiles: %w", err)
+		}
+		value.ListFiles = &variant
 	case CommandActionKindRead:
 		if err := requireDiscriminatedUnionFields(raw, "CommandAction", kind, "command", "name", "path", "type"); err != nil {
 			return err
 		}
+		var variant ReadCommandAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode CommandAction variant read: %w", err)
+		}
+		value.Read = &variant
 	case CommandActionKindSearch:
 		if err := requireDiscriminatedUnionFields(raw, "CommandAction", kind, "command", "type"); err != nil {
 			return err
 		}
+		var variant SearchCommandAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode CommandAction variant search: %w", err)
+		}
+		value.Search = &variant
 	case CommandActionKindUnknown:
 		if err := requireDiscriminatedUnionFields(raw, "CommandAction", kind, "command", "type"); err != nil {
 			return err
 		}
+		var variant UnknownCommandAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode CommandAction variant unknown: %w", err)
+		}
+		value.Unknown = &variant
 	}
-	value.kind = CommandActionKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value CommandAction) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind CommandActionKind
+	count := 0
+	if value.ListFiles != nil {
+		payload = value.ListFiles
+		kind = CommandActionKindListFiles
+		count++
+	}
+	if value.Read != nil {
+		payload = value.Read
+		kind = CommandActionKindRead
+		count++
+	}
+	if value.Search != nil {
+		payload = value.Search
+		kind = CommandActionKindSearch
+		count++
+	}
+	if value.Unknown != nil {
+		payload = value.Unknown
+		kind = CommandActionKindUnknown
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("CommandAction: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value CommandAction) Kind() CommandActionKind { return value.kind }
+func (value CommandAction) Kind() CommandActionKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ListFiles != nil {
+		return CommandActionKindListFiles
+	}
+	if value.Read != nil {
+		return CommandActionKindRead
+	}
+	if value.Search != nil {
+		return CommandActionKindSearch
+	}
+	if value.Unknown != nil {
+		return CommandActionKindUnknown
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value CommandAction) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value CommandAction) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case CommandActionKindListFiles:
 		return true
 	case CommandActionKindRead:
@@ -957,8 +1217,60 @@ const (
 	ConfigLayerSourceKindUser                            ConfigLayerSourceKind = "user"
 )
 
-// ConfigLayerSource preserves the complete JSON payload for a discriminated union.
+// EnterpriseManagedConfigLayerSource is the "enterpriseManaged" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type EnterpriseManagedConfigLayerSource struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// LegacyManagedConfigTomlFromFileConfigLayerSource is the "legacyManagedConfigTomlFromFile" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type LegacyManagedConfigTomlFromFileConfigLayerSource struct {
+	File AbsolutePathBuf `json:"file"`
+}
+
+// LegacyManagedConfigTomlFromMdmConfigLayerSource is the "legacyManagedConfigTomlFromMdm" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type LegacyManagedConfigTomlFromMdmConfigLayerSource struct {
+}
+
+// MdmConfigLayerSource is the "mdm" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type MdmConfigLayerSource struct {
+	Domain string `json:"domain"`
+	Key    string `json:"key"`
+}
+
+// ProjectConfigLayerSource is the "project" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type ProjectConfigLayerSource struct {
+	DotCodexFolder AbsolutePathBuf `json:"dotCodexFolder"`
+}
+
+// SessionFlagsConfigLayerSource is the "sessionFlags" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type SessionFlagsConfigLayerSource struct {
+}
+
+// SystemConfigLayerSource is the "system" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type SystemConfigLayerSource struct {
+	File AbsolutePathBuf `json:"file"`
+}
+
+// UserConfigLayerSource is the "user" variant of ConfigLayerSource; the "type" discriminator is added during marshaling.
+type UserConfigLayerSource struct {
+	File    AbsolutePathBuf `json:"file"`
+	Profile *string         `json:"profile,omitempty,omitzero"`
+}
+
+// ConfigLayerSource is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ConfigLayerSource struct {
+	EnterpriseManaged               *EnterpriseManagedConfigLayerSource
+	LegacyManagedConfigTomlFromFile *LegacyManagedConfigTomlFromFileConfigLayerSource
+	LegacyManagedConfigTomlFromMdm  *LegacyManagedConfigTomlFromMdmConfigLayerSource
+	Mdm                             *MdmConfigLayerSource
+	Project                         *ProjectConfigLayerSource
+	SessionFlags                    *SessionFlagsConfigLayerSource
+	System                          *SystemConfigLayerSource
+	User                            *UserConfigLayerSource
+
 	kind ConfigLayerSourceKind
 	raw  json.RawMessage
 }
@@ -979,63 +1291,192 @@ func (value *ConfigLayerSource) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ConfigLayerSource: %w", err)
 	}
+	*value = ConfigLayerSource{kind: ConfigLayerSourceKind(kind), raw: raw}
 	switch ConfigLayerSourceKind(kind) {
 	case ConfigLayerSourceKindEnterpriseManaged:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "id", "name", "type"); err != nil {
 			return err
 		}
+		var variant EnterpriseManagedConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant enterpriseManaged: %w", err)
+		}
+		value.EnterpriseManaged = &variant
 	case ConfigLayerSourceKindLegacyManagedConfigTomlFromFile:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "file", "type"); err != nil {
 			return err
 		}
+		var variant LegacyManagedConfigTomlFromFileConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant legacyManagedConfigTomlFromFile: %w", err)
+		}
+		value.LegacyManagedConfigTomlFromFile = &variant
 	case ConfigLayerSourceKindLegacyManagedConfigTomlFromMdm:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "type"); err != nil {
 			return err
 		}
+		var variant LegacyManagedConfigTomlFromMdmConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant legacyManagedConfigTomlFromMdm: %w", err)
+		}
+		value.LegacyManagedConfigTomlFromMdm = &variant
 	case ConfigLayerSourceKindMdm:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "domain", "key", "type"); err != nil {
 			return err
 		}
+		var variant MdmConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant mdm: %w", err)
+		}
+		value.Mdm = &variant
 	case ConfigLayerSourceKindProject:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "dotCodexFolder", "type"); err != nil {
 			return err
 		}
+		var variant ProjectConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant project: %w", err)
+		}
+		value.Project = &variant
 	case ConfigLayerSourceKindSessionFlags:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "type"); err != nil {
 			return err
 		}
+		var variant SessionFlagsConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant sessionFlags: %w", err)
+		}
+		value.SessionFlags = &variant
 	case ConfigLayerSourceKindSystem:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "file", "type"); err != nil {
 			return err
 		}
+		var variant SystemConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant system: %w", err)
+		}
+		value.System = &variant
 	case ConfigLayerSourceKindUser:
 		if err := requireDiscriminatedUnionFields(raw, "ConfigLayerSource", kind, "file", "type"); err != nil {
 			return err
 		}
+		var variant UserConfigLayerSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfigLayerSource variant user: %w", err)
+		}
+		value.User = &variant
 	}
-	value.kind = ConfigLayerSourceKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ConfigLayerSource) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ConfigLayerSourceKind
+	count := 0
+	if value.EnterpriseManaged != nil {
+		payload = value.EnterpriseManaged
+		kind = ConfigLayerSourceKindEnterpriseManaged
+		count++
+	}
+	if value.LegacyManagedConfigTomlFromFile != nil {
+		payload = value.LegacyManagedConfigTomlFromFile
+		kind = ConfigLayerSourceKindLegacyManagedConfigTomlFromFile
+		count++
+	}
+	if value.LegacyManagedConfigTomlFromMdm != nil {
+		payload = value.LegacyManagedConfigTomlFromMdm
+		kind = ConfigLayerSourceKindLegacyManagedConfigTomlFromMdm
+		count++
+	}
+	if value.Mdm != nil {
+		payload = value.Mdm
+		kind = ConfigLayerSourceKindMdm
+		count++
+	}
+	if value.Project != nil {
+		payload = value.Project
+		kind = ConfigLayerSourceKindProject
+		count++
+	}
+	if value.SessionFlags != nil {
+		payload = value.SessionFlags
+		kind = ConfigLayerSourceKindSessionFlags
+		count++
+	}
+	if value.System != nil {
+		payload = value.System
+		kind = ConfigLayerSourceKindSystem
+		count++
+	}
+	if value.User != nil {
+		payload = value.User
+		kind = ConfigLayerSourceKindUser
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ConfigLayerSource: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ConfigLayerSource) Kind() ConfigLayerSourceKind { return value.kind }
+func (value ConfigLayerSource) Kind() ConfigLayerSourceKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.EnterpriseManaged != nil {
+		return ConfigLayerSourceKindEnterpriseManaged
+	}
+	if value.LegacyManagedConfigTomlFromFile != nil {
+		return ConfigLayerSourceKindLegacyManagedConfigTomlFromFile
+	}
+	if value.LegacyManagedConfigTomlFromMdm != nil {
+		return ConfigLayerSourceKindLegacyManagedConfigTomlFromMdm
+	}
+	if value.Mdm != nil {
+		return ConfigLayerSourceKindMdm
+	}
+	if value.Project != nil {
+		return ConfigLayerSourceKindProject
+	}
+	if value.SessionFlags != nil {
+		return ConfigLayerSourceKindSessionFlags
+	}
+	if value.System != nil {
+		return ConfigLayerSourceKindSystem
+	}
+	if value.User != nil {
+		return ConfigLayerSourceKindUser
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ConfigLayerSource) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ConfigLayerSource) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ConfigLayerSourceKindEnterpriseManaged:
 		return true
 	case ConfigLayerSourceKindLegacyManagedConfigTomlFromFile:
@@ -1066,8 +1507,31 @@ const (
 	ConfiguredHookHandlerKindPrompt  ConfiguredHookHandlerKind = "prompt"
 )
 
-// ConfiguredHookHandler preserves the complete JSON payload for a discriminated union.
+// AgentConfiguredHookHandler is the "agent" variant of ConfiguredHookHandler; the "type" discriminator is added during marshaling.
+type AgentConfiguredHookHandler struct {
+}
+
+// CommandConfiguredHookHandler is the "command" variant of ConfiguredHookHandler; the "type" discriminator is added during marshaling.
+type CommandConfiguredHookHandler struct {
+	Async          bool    `json:"async"`
+	Command        string  `json:"command"`
+	CommandWindows *string `json:"commandWindows,omitempty,omitzero"`
+	StatusMessage  *string `json:"statusMessage,omitempty,omitzero"`
+	TimeoutSec     *int    `json:"timeoutSec,omitempty,omitzero"`
+}
+
+// PromptConfiguredHookHandler is the "prompt" variant of ConfiguredHookHandler; the "type" discriminator is added during marshaling.
+type PromptConfiguredHookHandler struct {
+}
+
+// ConfiguredHookHandler is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ConfiguredHookHandler struct {
+	Agent   *AgentConfiguredHookHandler
+	Command *CommandConfiguredHookHandler
+	Prompt  *PromptConfiguredHookHandler
+
 	kind ConfiguredHookHandlerKind
 	raw  json.RawMessage
 }
@@ -1088,43 +1552,107 @@ func (value *ConfiguredHookHandler) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ConfiguredHookHandler: %w", err)
 	}
+	*value = ConfiguredHookHandler{kind: ConfiguredHookHandlerKind(kind), raw: raw}
 	switch ConfiguredHookHandlerKind(kind) {
 	case ConfiguredHookHandlerKindAgent:
 		if err := requireDiscriminatedUnionFields(raw, "ConfiguredHookHandler", kind, "type"); err != nil {
 			return err
 		}
+		var variant AgentConfiguredHookHandler
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfiguredHookHandler variant agent: %w", err)
+		}
+		value.Agent = &variant
 	case ConfiguredHookHandlerKindCommand:
 		if err := requireDiscriminatedUnionFields(raw, "ConfiguredHookHandler", kind, "async", "command", "type"); err != nil {
 			return err
 		}
+		var variant CommandConfiguredHookHandler
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfiguredHookHandler variant command: %w", err)
+		}
+		value.Command = &variant
 	case ConfiguredHookHandlerKindPrompt:
 		if err := requireDiscriminatedUnionFields(raw, "ConfiguredHookHandler", kind, "type"); err != nil {
 			return err
 		}
+		var variant PromptConfiguredHookHandler
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ConfiguredHookHandler variant prompt: %w", err)
+		}
+		value.Prompt = &variant
 	}
-	value.kind = ConfiguredHookHandlerKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ConfiguredHookHandler) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ConfiguredHookHandlerKind
+	count := 0
+	if value.Agent != nil {
+		payload = value.Agent
+		kind = ConfiguredHookHandlerKindAgent
+		count++
+	}
+	if value.Command != nil {
+		payload = value.Command
+		kind = ConfiguredHookHandlerKindCommand
+		count++
+	}
+	if value.Prompt != nil {
+		payload = value.Prompt
+		kind = ConfiguredHookHandlerKindPrompt
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ConfiguredHookHandler: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ConfiguredHookHandler) Kind() ConfiguredHookHandlerKind { return value.kind }
+func (value ConfiguredHookHandler) Kind() ConfiguredHookHandlerKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Agent != nil {
+		return ConfiguredHookHandlerKindAgent
+	}
+	if value.Command != nil {
+		return ConfiguredHookHandlerKindCommand
+	}
+	if value.Prompt != nil {
+		return ConfiguredHookHandlerKindPrompt
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ConfiguredHookHandler) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ConfiguredHookHandler) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ConfiguredHookHandlerKindAgent:
 		return true
 	case ConfiguredHookHandlerKindCommand:
@@ -1145,8 +1673,30 @@ const (
 	ContentItemKindOutputText ContentItemKind = "output_text"
 )
 
-// ContentItem preserves the complete JSON payload for a discriminated union.
+// InputImageContentItem is the "input_image" variant of ContentItem; the "type" discriminator is added during marshaling.
+type InputImageContentItem struct {
+	Detail   *ImageDetail `json:"detail,omitempty,omitzero"`
+	ImageURL string       `json:"image_url"`
+}
+
+// InputTextContentItem is the "input_text" variant of ContentItem; the "type" discriminator is added during marshaling.
+type InputTextContentItem struct {
+	Text string `json:"text"`
+}
+
+// OutputTextContentItem is the "output_text" variant of ContentItem; the "type" discriminator is added during marshaling.
+type OutputTextContentItem struct {
+	Text string `json:"text"`
+}
+
+// ContentItem is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ContentItem struct {
+	InputImage *InputImageContentItem
+	InputText  *InputTextContentItem
+	OutputText *OutputTextContentItem
+
 	kind ContentItemKind
 	raw  json.RawMessage
 }
@@ -1167,41 +1717,105 @@ func (value *ContentItem) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ContentItem: %w", err)
 	}
+	*value = ContentItem{kind: ContentItemKind(kind), raw: raw}
 	switch ContentItemKind(kind) {
 	case ContentItemKindInputImage:
 		if err := requireDiscriminatedUnionFields(raw, "ContentItem", kind, "image_url", "type"); err != nil {
 			return err
 		}
+		var variant InputImageContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ContentItem variant input_image: %w", err)
+		}
+		value.InputImage = &variant
 	case ContentItemKindInputText:
 		if err := requireDiscriminatedUnionFields(raw, "ContentItem", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant InputTextContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ContentItem variant input_text: %w", err)
+		}
+		value.InputText = &variant
 	case ContentItemKindOutputText:
 		if err := requireDiscriminatedUnionFields(raw, "ContentItem", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant OutputTextContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ContentItem variant output_text: %w", err)
+		}
+		value.OutputText = &variant
 	}
-	value.kind = ContentItemKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ContentItem) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ContentItemKind
+	count := 0
+	if value.InputImage != nil {
+		payload = value.InputImage
+		kind = ContentItemKindInputImage
+		count++
+	}
+	if value.InputText != nil {
+		payload = value.InputText
+		kind = ContentItemKindInputText
+		count++
+	}
+	if value.OutputText != nil {
+		payload = value.OutputText
+		kind = ContentItemKindOutputText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ContentItem: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ContentItem) Kind() ContentItemKind { return value.kind }
+func (value ContentItem) Kind() ContentItemKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.InputImage != nil {
+		return ContentItemKindInputImage
+	}
+	if value.InputText != nil {
+		return ContentItemKindInputText
+	}
+	if value.OutputText != nil {
+		return ContentItemKindOutputText
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ContentItem) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ContentItem) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ContentItemKindInputImage:
 		return true
 	case ContentItemKindInputText:
@@ -1221,8 +1835,23 @@ const (
 	DynamicToolCallOutputContentItemKindInputText  DynamicToolCallOutputContentItemKind = "inputText"
 )
 
-// DynamicToolCallOutputContentItem preserves the complete JSON payload for a discriminated union.
+// InputImageDynamicToolCallOutputContentItem is the "inputImage" variant of DynamicToolCallOutputContentItem; the "type" discriminator is added during marshaling.
+type InputImageDynamicToolCallOutputContentItem struct {
+	ImageURL string `json:"imageUrl"`
+}
+
+// InputTextDynamicToolCallOutputContentItem is the "inputText" variant of DynamicToolCallOutputContentItem; the "type" discriminator is added during marshaling.
+type InputTextDynamicToolCallOutputContentItem struct {
+	Text string `json:"text"`
+}
+
+// DynamicToolCallOutputContentItem is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type DynamicToolCallOutputContentItem struct {
+	InputImage *InputImageDynamicToolCallOutputContentItem
+	InputText  *InputTextDynamicToolCallOutputContentItem
+
 	kind DynamicToolCallOutputContentItemKind
 	raw  json.RawMessage
 }
@@ -1243,41 +1872,90 @@ func (value *DynamicToolCallOutputContentItem) UnmarshalJSON(data []byte) error 
 	if err != nil {
 		return fmt.Errorf("decode DynamicToolCallOutputContentItem: %w", err)
 	}
+	*value = DynamicToolCallOutputContentItem{kind: DynamicToolCallOutputContentItemKind(kind), raw: raw}
 	switch DynamicToolCallOutputContentItemKind(kind) {
 	case DynamicToolCallOutputContentItemKindInputImage:
 		if err := requireDiscriminatedUnionFields(raw, "DynamicToolCallOutputContentItem", kind, "imageUrl", "type"); err != nil {
 			return err
 		}
+		var variant InputImageDynamicToolCallOutputContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode DynamicToolCallOutputContentItem variant inputImage: %w", err)
+		}
+		value.InputImage = &variant
 	case DynamicToolCallOutputContentItemKindInputText:
 		if err := requireDiscriminatedUnionFields(raw, "DynamicToolCallOutputContentItem", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant InputTextDynamicToolCallOutputContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode DynamicToolCallOutputContentItem variant inputText: %w", err)
+		}
+		value.InputText = &variant
 	}
-	value.kind = DynamicToolCallOutputContentItemKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value DynamicToolCallOutputContentItem) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind DynamicToolCallOutputContentItemKind
+	count := 0
+	if value.InputImage != nil {
+		payload = value.InputImage
+		kind = DynamicToolCallOutputContentItemKindInputImage
+		count++
+	}
+	if value.InputText != nil {
+		payload = value.InputText
+		kind = DynamicToolCallOutputContentItemKindInputText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("DynamicToolCallOutputContentItem: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
 func (value DynamicToolCallOutputContentItem) Kind() DynamicToolCallOutputContentItemKind {
-	return value.kind
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.InputImage != nil {
+		return DynamicToolCallOutputContentItemKindInputImage
+	}
+	if value.InputText != nil {
+		return DynamicToolCallOutputContentItemKindInputText
+	}
+	return ""
 }
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value DynamicToolCallOutputContentItem) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value DynamicToolCallOutputContentItem) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case DynamicToolCallOutputContentItemKindInputImage:
 		return true
 	case DynamicToolCallOutputContentItemKindInputText:
@@ -1295,8 +1973,28 @@ const (
 	DynamicToolSpecKindNamespace DynamicToolSpecKind = "namespace"
 )
 
-// DynamicToolSpec preserves the complete JSON payload for a discriminated union.
+// FunctionDynamicToolSpec is the "function" variant of DynamicToolSpec; the "type" discriminator is added during marshaling.
+type FunctionDynamicToolSpec struct {
+	DeferLoading bool            `json:"deferLoading,omitempty,omitzero"`
+	Description  string          `json:"description"`
+	InputSchema  json.RawMessage `json:"inputSchema"`
+	Name         string          `json:"name"`
+}
+
+// NamespaceDynamicToolSpec is the "namespace" variant of DynamicToolSpec; the "type" discriminator is added during marshaling.
+type NamespaceDynamicToolSpec struct {
+	Description string                     `json:"description"`
+	Name        string                     `json:"name"`
+	Tools       []DynamicToolNamespaceTool `json:"tools"`
+}
+
+// DynamicToolSpec is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type DynamicToolSpec struct {
+	Function  *FunctionDynamicToolSpec
+	Namespace *NamespaceDynamicToolSpec
+
 	kind DynamicToolSpecKind
 	raw  json.RawMessage
 }
@@ -1317,39 +2015,90 @@ func (value *DynamicToolSpec) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode DynamicToolSpec: %w", err)
 	}
+	*value = DynamicToolSpec{kind: DynamicToolSpecKind(kind), raw: raw}
 	switch DynamicToolSpecKind(kind) {
 	case DynamicToolSpecKindFunction:
 		if err := requireDiscriminatedUnionFields(raw, "DynamicToolSpec", kind, "description", "inputSchema", "name", "type"); err != nil {
 			return err
 		}
+		var variant FunctionDynamicToolSpec
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode DynamicToolSpec variant function: %w", err)
+		}
+		value.Function = &variant
 	case DynamicToolSpecKindNamespace:
 		if err := requireDiscriminatedUnionFields(raw, "DynamicToolSpec", kind, "description", "name", "tools", "type"); err != nil {
 			return err
 		}
+		var variant NamespaceDynamicToolSpec
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode DynamicToolSpec variant namespace: %w", err)
+		}
+		value.Namespace = &variant
 	}
-	value.kind = DynamicToolSpecKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value DynamicToolSpec) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind DynamicToolSpecKind
+	count := 0
+	if value.Function != nil {
+		payload = value.Function
+		kind = DynamicToolSpecKindFunction
+		count++
+	}
+	if value.Namespace != nil {
+		payload = value.Namespace
+		kind = DynamicToolSpecKindNamespace
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("DynamicToolSpec: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value DynamicToolSpec) Kind() DynamicToolSpecKind { return value.kind }
+func (value DynamicToolSpec) Kind() DynamicToolSpecKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Function != nil {
+		return DynamicToolSpecKindFunction
+	}
+	if value.Namespace != nil {
+		return DynamicToolSpecKindNamespace
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value DynamicToolSpec) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value DynamicToolSpec) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case DynamicToolSpecKindFunction:
 		return true
 	case DynamicToolSpecKindNamespace:
@@ -1368,8 +2117,30 @@ const (
 	FileChangeKindUpdate FileChangeKind = "update"
 )
 
-// FileChange preserves the complete JSON payload for a discriminated union.
+// AddFileChange is the "add" variant of FileChange; the "type" discriminator is added during marshaling.
+type AddFileChange struct {
+	Content string `json:"content"`
+}
+
+// DeleteFileChange is the "delete" variant of FileChange; the "type" discriminator is added during marshaling.
+type DeleteFileChange struct {
+	Content string `json:"content"`
+}
+
+// UpdateFileChange is the "update" variant of FileChange; the "type" discriminator is added during marshaling.
+type UpdateFileChange struct {
+	MovePath    *string `json:"move_path,omitempty,omitzero"`
+	UnifiedDiff string  `json:"unified_diff"`
+}
+
+// FileChange is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type FileChange struct {
+	Add    *AddFileChange
+	Delete *DeleteFileChange
+	Update *UpdateFileChange
+
 	kind FileChangeKind
 	raw  json.RawMessage
 }
@@ -1390,41 +2161,105 @@ func (value *FileChange) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode FileChange: %w", err)
 	}
+	*value = FileChange{kind: FileChangeKind(kind), raw: raw}
 	switch FileChangeKind(kind) {
 	case FileChangeKindAdd:
 		if err := requireDiscriminatedUnionFields(raw, "FileChange", kind, "content", "type"); err != nil {
 			return err
 		}
+		var variant AddFileChange
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileChange variant add: %w", err)
+		}
+		value.Add = &variant
 	case FileChangeKindDelete:
 		if err := requireDiscriminatedUnionFields(raw, "FileChange", kind, "content", "type"); err != nil {
 			return err
 		}
+		var variant DeleteFileChange
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileChange variant delete: %w", err)
+		}
+		value.Delete = &variant
 	case FileChangeKindUpdate:
 		if err := requireDiscriminatedUnionFields(raw, "FileChange", kind, "type", "unified_diff"); err != nil {
 			return err
 		}
+		var variant UpdateFileChange
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileChange variant update: %w", err)
+		}
+		value.Update = &variant
 	}
-	value.kind = FileChangeKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value FileChange) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind FileChangeKind
+	count := 0
+	if value.Add != nil {
+		payload = value.Add
+		kind = FileChangeKindAdd
+		count++
+	}
+	if value.Delete != nil {
+		payload = value.Delete
+		kind = FileChangeKindDelete
+		count++
+	}
+	if value.Update != nil {
+		payload = value.Update
+		kind = FileChangeKindUpdate
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("FileChange: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value FileChange) Kind() FileChangeKind { return value.kind }
+func (value FileChange) Kind() FileChangeKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Add != nil {
+		return FileChangeKindAdd
+	}
+	if value.Delete != nil {
+		return FileChangeKindDelete
+	}
+	if value.Update != nil {
+		return FileChangeKindUpdate
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value FileChange) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value FileChange) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case FileChangeKindAdd:
 		return true
 	case FileChangeKindDelete:
@@ -1445,8 +2280,29 @@ const (
 	FileSystemPathKindSpecial     FileSystemPathKind = "special"
 )
 
-// FileSystemPath preserves the complete JSON payload for a discriminated union.
+// GlobPatternFileSystemPath is the "glob_pattern" variant of FileSystemPath; the "type" discriminator is added during marshaling.
+type GlobPatternFileSystemPath struct {
+	Pattern string `json:"pattern"`
+}
+
+// PathFileSystemPath is the "path" variant of FileSystemPath; the "type" discriminator is added during marshaling.
+type PathFileSystemPath struct {
+	Path LegacyAppPathString `json:"path"`
+}
+
+// SpecialFileSystemPath is the "special" variant of FileSystemPath; the "type" discriminator is added during marshaling.
+type SpecialFileSystemPath struct {
+	Value FileSystemSpecialPath `json:"value"`
+}
+
+// FileSystemPath is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type FileSystemPath struct {
+	GlobPattern *GlobPatternFileSystemPath
+	Path        *PathFileSystemPath
+	Special     *SpecialFileSystemPath
+
 	kind FileSystemPathKind
 	raw  json.RawMessage
 }
@@ -1467,43 +2323,107 @@ func (value *FileSystemPath) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode FileSystemPath: %w", err)
 	}
+	*value = FileSystemPath{kind: FileSystemPathKind(kind), raw: raw}
 	switch FileSystemPathKind(kind) {
 	case FileSystemPathKindGlobPattern:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemPath", kind, "pattern", "type"); err != nil {
 			return err
 		}
+		var variant GlobPatternFileSystemPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemPath variant glob_pattern: %w", err)
+		}
+		value.GlobPattern = &variant
 	case FileSystemPathKindPath:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemPath", kind, "path", "type"); err != nil {
 			return err
 		}
+		var variant PathFileSystemPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemPath variant path: %w", err)
+		}
+		value.Path = &variant
 	case FileSystemPathKindSpecial:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemPath", kind, "type", "value"); err != nil {
 			return err
 		}
+		var variant SpecialFileSystemPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemPath variant special: %w", err)
+		}
+		value.Special = &variant
 	}
-	value.kind = FileSystemPathKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value FileSystemPath) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind FileSystemPathKind
+	count := 0
+	if value.GlobPattern != nil {
+		payload = value.GlobPattern
+		kind = FileSystemPathKindGlobPattern
+		count++
+	}
+	if value.Path != nil {
+		payload = value.Path
+		kind = FileSystemPathKindPath
+		count++
+	}
+	if value.Special != nil {
+		payload = value.Special
+		kind = FileSystemPathKindSpecial
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("FileSystemPath: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value FileSystemPath) Kind() FileSystemPathKind { return value.kind }
+func (value FileSystemPath) Kind() FileSystemPathKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.GlobPattern != nil {
+		return FileSystemPathKindGlobPattern
+	}
+	if value.Path != nil {
+		return FileSystemPathKindPath
+	}
+	if value.Special != nil {
+		return FileSystemPathKindSpecial
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value FileSystemPath) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value FileSystemPath) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case FileSystemPathKindGlobPattern:
 		return true
 	case FileSystemPathKindPath:
@@ -1527,8 +2447,44 @@ const (
 	FileSystemSpecialPathKindUnknown      FileSystemSpecialPathKind = "unknown"
 )
 
-// FileSystemSpecialPath preserves the complete JSON payload for a discriminated union.
+// MinimalFileSystemSpecialPath is the "minimal" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type MinimalFileSystemSpecialPath struct {
+}
+
+// KindFileSystemSpecialPath is the "project_roots" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type KindFileSystemSpecialPath struct {
+	Subpath *string `json:"subpath,omitempty,omitzero"`
+}
+
+// RootFileSystemSpecialPath is the "root" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type RootFileSystemSpecialPath struct {
+}
+
+// SlashTmpFileSystemSpecialPath is the "slash_tmp" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type SlashTmpFileSystemSpecialPath struct {
+}
+
+// TmpdirFileSystemSpecialPath is the "tmpdir" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type TmpdirFileSystemSpecialPath struct {
+}
+
+// UnknownFileSystemSpecialPath is the "unknown" variant of FileSystemSpecialPath; the "kind" discriminator is added during marshaling.
+type UnknownFileSystemSpecialPath struct {
+	Path    string  `json:"path"`
+	Subpath *string `json:"subpath,omitempty,omitzero"`
+}
+
+// FileSystemSpecialPath is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "kind" values (see Kind and IsKnown).
 type FileSystemSpecialPath struct {
+	Minimal      *MinimalFileSystemSpecialPath
+	ProjectRoots *KindFileSystemSpecialPath
+	Root         *RootFileSystemSpecialPath
+	SlashTmp     *SlashTmpFileSystemSpecialPath
+	Tmpdir       *TmpdirFileSystemSpecialPath
+	Unknown      *UnknownFileSystemSpecialPath
+
 	kind FileSystemSpecialPathKind
 	raw  json.RawMessage
 }
@@ -1549,55 +2505,158 @@ func (value *FileSystemSpecialPath) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode FileSystemSpecialPath: %w", err)
 	}
+	*value = FileSystemSpecialPath{kind: FileSystemSpecialPathKind(kind), raw: raw}
 	switch FileSystemSpecialPathKind(kind) {
 	case FileSystemSpecialPathKindMinimal:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind"); err != nil {
 			return err
 		}
+		var variant MinimalFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant minimal: %w", err)
+		}
+		value.Minimal = &variant
 	case FileSystemSpecialPathKindProjectRoots:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind"); err != nil {
 			return err
 		}
+		var variant KindFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant project_roots: %w", err)
+		}
+		value.ProjectRoots = &variant
 	case FileSystemSpecialPathKindRoot:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind"); err != nil {
 			return err
 		}
+		var variant RootFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant root: %w", err)
+		}
+		value.Root = &variant
 	case FileSystemSpecialPathKindSlashTmp:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind"); err != nil {
 			return err
 		}
+		var variant SlashTmpFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant slash_tmp: %w", err)
+		}
+		value.SlashTmp = &variant
 	case FileSystemSpecialPathKindTmpdir:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind"); err != nil {
 			return err
 		}
+		var variant TmpdirFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant tmpdir: %w", err)
+		}
+		value.Tmpdir = &variant
 	case FileSystemSpecialPathKindUnknown:
 		if err := requireDiscriminatedUnionFields(raw, "FileSystemSpecialPath", kind, "kind", "path"); err != nil {
 			return err
 		}
+		var variant UnknownFileSystemSpecialPath
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FileSystemSpecialPath variant unknown: %w", err)
+		}
+		value.Unknown = &variant
 	}
-	value.kind = FileSystemSpecialPathKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value FileSystemSpecialPath) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind FileSystemSpecialPathKind
+	count := 0
+	if value.Minimal != nil {
+		payload = value.Minimal
+		kind = FileSystemSpecialPathKindMinimal
+		count++
+	}
+	if value.ProjectRoots != nil {
+		payload = value.ProjectRoots
+		kind = FileSystemSpecialPathKindProjectRoots
+		count++
+	}
+	if value.Root != nil {
+		payload = value.Root
+		kind = FileSystemSpecialPathKindRoot
+		count++
+	}
+	if value.SlashTmp != nil {
+		payload = value.SlashTmp
+		kind = FileSystemSpecialPathKindSlashTmp
+		count++
+	}
+	if value.Tmpdir != nil {
+		payload = value.Tmpdir
+		kind = FileSystemSpecialPathKindTmpdir
+		count++
+	}
+	if value.Unknown != nil {
+		payload = value.Unknown
+		kind = FileSystemSpecialPathKindUnknown
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("FileSystemSpecialPath: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["kind"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value FileSystemSpecialPath) Kind() FileSystemSpecialPathKind { return value.kind }
+func (value FileSystemSpecialPath) Kind() FileSystemSpecialPathKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Minimal != nil {
+		return FileSystemSpecialPathKindMinimal
+	}
+	if value.ProjectRoots != nil {
+		return FileSystemSpecialPathKindProjectRoots
+	}
+	if value.Root != nil {
+		return FileSystemSpecialPathKindRoot
+	}
+	if value.SlashTmp != nil {
+		return FileSystemSpecialPathKindSlashTmp
+	}
+	if value.Tmpdir != nil {
+		return FileSystemSpecialPathKindTmpdir
+	}
+	if value.Unknown != nil {
+		return FileSystemSpecialPathKindUnknown
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value FileSystemSpecialPath) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value FileSystemSpecialPath) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case FileSystemSpecialPathKindMinimal:
 		return true
 	case FileSystemSpecialPathKindProjectRoots:
@@ -1624,8 +2683,30 @@ const (
 	FunctionCallOutputContentItemKindInputText        FunctionCallOutputContentItemKind = "input_text"
 )
 
-// FunctionCallOutputContentItem preserves the complete JSON payload for a discriminated union.
+// EncryptedContentFunctionCallOutputContentItem is the "encrypted_content" variant of FunctionCallOutputContentItem; the "type" discriminator is added during marshaling.
+type EncryptedContentFunctionCallOutputContentItem struct {
+	EncryptedContent string `json:"encrypted_content"`
+}
+
+// InputImageFunctionCallOutputContentItem is the "input_image" variant of FunctionCallOutputContentItem; the "type" discriminator is added during marshaling.
+type InputImageFunctionCallOutputContentItem struct {
+	Detail   *ImageDetail `json:"detail,omitempty,omitzero"`
+	ImageURL string       `json:"image_url"`
+}
+
+// InputTextFunctionCallOutputContentItem is the "input_text" variant of FunctionCallOutputContentItem; the "type" discriminator is added during marshaling.
+type InputTextFunctionCallOutputContentItem struct {
+	Text string `json:"text"`
+}
+
+// FunctionCallOutputContentItem is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type FunctionCallOutputContentItem struct {
+	EncryptedContent *EncryptedContentFunctionCallOutputContentItem
+	InputImage       *InputImageFunctionCallOutputContentItem
+	InputText        *InputTextFunctionCallOutputContentItem
+
 	kind FunctionCallOutputContentItemKind
 	raw  json.RawMessage
 }
@@ -1646,45 +2727,107 @@ func (value *FunctionCallOutputContentItem) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode FunctionCallOutputContentItem: %w", err)
 	}
+	*value = FunctionCallOutputContentItem{kind: FunctionCallOutputContentItemKind(kind), raw: raw}
 	switch FunctionCallOutputContentItemKind(kind) {
 	case FunctionCallOutputContentItemKindEncryptedContent:
 		if err := requireDiscriminatedUnionFields(raw, "FunctionCallOutputContentItem", kind, "encrypted_content", "type"); err != nil {
 			return err
 		}
+		var variant EncryptedContentFunctionCallOutputContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FunctionCallOutputContentItem variant encrypted_content: %w", err)
+		}
+		value.EncryptedContent = &variant
 	case FunctionCallOutputContentItemKindInputImage:
 		if err := requireDiscriminatedUnionFields(raw, "FunctionCallOutputContentItem", kind, "image_url", "type"); err != nil {
 			return err
 		}
+		var variant InputImageFunctionCallOutputContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FunctionCallOutputContentItem variant input_image: %w", err)
+		}
+		value.InputImage = &variant
 	case FunctionCallOutputContentItemKindInputText:
 		if err := requireDiscriminatedUnionFields(raw, "FunctionCallOutputContentItem", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant InputTextFunctionCallOutputContentItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode FunctionCallOutputContentItem variant input_text: %w", err)
+		}
+		value.InputText = &variant
 	}
-	value.kind = FunctionCallOutputContentItemKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value FunctionCallOutputContentItem) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind FunctionCallOutputContentItemKind
+	count := 0
+	if value.EncryptedContent != nil {
+		payload = value.EncryptedContent
+		kind = FunctionCallOutputContentItemKindEncryptedContent
+		count++
+	}
+	if value.InputImage != nil {
+		payload = value.InputImage
+		kind = FunctionCallOutputContentItemKindInputImage
+		count++
+	}
+	if value.InputText != nil {
+		payload = value.InputText
+		kind = FunctionCallOutputContentItemKindInputText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("FunctionCallOutputContentItem: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
 func (value FunctionCallOutputContentItem) Kind() FunctionCallOutputContentItemKind {
-	return value.kind
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.EncryptedContent != nil {
+		return FunctionCallOutputContentItemKindEncryptedContent
+	}
+	if value.InputImage != nil {
+		return FunctionCallOutputContentItemKindInputImage
+	}
+	if value.InputText != nil {
+		return FunctionCallOutputContentItemKindInputText
+	}
+	return ""
 }
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value FunctionCallOutputContentItem) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value FunctionCallOutputContentItem) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case FunctionCallOutputContentItemKindEncryptedContent:
 		return true
 	case FunctionCallOutputContentItemKindInputImage:
@@ -1708,8 +2851,61 @@ const (
 	GuardianApprovalReviewActionKindRequestPermissions GuardianApprovalReviewActionKind = "requestPermissions"
 )
 
-// GuardianApprovalReviewAction preserves the complete JSON payload for a discriminated union.
+// ApplyPatchGuardianApprovalReviewAction is the "applyPatch" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type ApplyPatchGuardianApprovalReviewAction struct {
+	Cwd   AbsolutePathBuf   `json:"cwd"`
+	Files []AbsolutePathBuf `json:"files"`
+}
+
+// CommandGuardianApprovalReviewAction is the "command" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type CommandGuardianApprovalReviewAction struct {
+	Command string                `json:"command"`
+	Cwd     AbsolutePathBuf       `json:"cwd"`
+	Source  GuardianCommandSource `json:"source"`
+}
+
+// ExecveGuardianApprovalReviewAction is the "execve" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type ExecveGuardianApprovalReviewAction struct {
+	Argv    []string              `json:"argv"`
+	Cwd     AbsolutePathBuf       `json:"cwd"`
+	Program string                `json:"program"`
+	Source  GuardianCommandSource `json:"source"`
+}
+
+// McpToolCallGuardianApprovalReviewAction is the "mcpToolCall" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type McpToolCallGuardianApprovalReviewAction struct {
+	ConnectorID   *string `json:"connectorId,omitempty,omitzero"`
+	ConnectorName *string `json:"connectorName,omitempty,omitzero"`
+	Server        string  `json:"server"`
+	ToolName      string  `json:"toolName"`
+	ToolTitle     *string `json:"toolTitle,omitempty,omitzero"`
+}
+
+// NetworkAccessGuardianApprovalReviewAction is the "networkAccess" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type NetworkAccessGuardianApprovalReviewAction struct {
+	Host     string                  `json:"host"`
+	Port     int                     `json:"port"`
+	Protocol NetworkApprovalProtocol `json:"protocol"`
+	Target   string                  `json:"target"`
+}
+
+// RequestPermissionsGuardianApprovalReviewAction is the "requestPermissions" variant of GuardianApprovalReviewAction; the "type" discriminator is added during marshaling.
+type RequestPermissionsGuardianApprovalReviewAction struct {
+	Permissions RequestPermissionProfile `json:"permissions"`
+	Reason      *string                  `json:"reason,omitempty,omitzero"`
+}
+
+// GuardianApprovalReviewAction is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type GuardianApprovalReviewAction struct {
+	ApplyPatch         *ApplyPatchGuardianApprovalReviewAction
+	Command            *CommandGuardianApprovalReviewAction
+	Execve             *ExecveGuardianApprovalReviewAction
+	McpToolCall        *McpToolCallGuardianApprovalReviewAction
+	NetworkAccess      *NetworkAccessGuardianApprovalReviewAction
+	RequestPermissions *RequestPermissionsGuardianApprovalReviewAction
+
 	kind GuardianApprovalReviewActionKind
 	raw  json.RawMessage
 }
@@ -1730,55 +2926,158 @@ func (value *GuardianApprovalReviewAction) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode GuardianApprovalReviewAction: %w", err)
 	}
+	*value = GuardianApprovalReviewAction{kind: GuardianApprovalReviewActionKind(kind), raw: raw}
 	switch GuardianApprovalReviewActionKind(kind) {
 	case GuardianApprovalReviewActionKindApplyPatch:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "cwd", "files", "type"); err != nil {
 			return err
 		}
+		var variant ApplyPatchGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant applyPatch: %w", err)
+		}
+		value.ApplyPatch = &variant
 	case GuardianApprovalReviewActionKindCommand:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "command", "cwd", "source", "type"); err != nil {
 			return err
 		}
+		var variant CommandGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant command: %w", err)
+		}
+		value.Command = &variant
 	case GuardianApprovalReviewActionKindExecve:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "argv", "cwd", "program", "source", "type"); err != nil {
 			return err
 		}
+		var variant ExecveGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant execve: %w", err)
+		}
+		value.Execve = &variant
 	case GuardianApprovalReviewActionKindMcpToolCall:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "server", "toolName", "type"); err != nil {
 			return err
 		}
+		var variant McpToolCallGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant mcpToolCall: %w", err)
+		}
+		value.McpToolCall = &variant
 	case GuardianApprovalReviewActionKindNetworkAccess:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "host", "port", "protocol", "target", "type"); err != nil {
 			return err
 		}
+		var variant NetworkAccessGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant networkAccess: %w", err)
+		}
+		value.NetworkAccess = &variant
 	case GuardianApprovalReviewActionKindRequestPermissions:
 		if err := requireDiscriminatedUnionFields(raw, "GuardianApprovalReviewAction", kind, "permissions", "type"); err != nil {
 			return err
 		}
+		var variant RequestPermissionsGuardianApprovalReviewAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode GuardianApprovalReviewAction variant requestPermissions: %w", err)
+		}
+		value.RequestPermissions = &variant
 	}
-	value.kind = GuardianApprovalReviewActionKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value GuardianApprovalReviewAction) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind GuardianApprovalReviewActionKind
+	count := 0
+	if value.ApplyPatch != nil {
+		payload = value.ApplyPatch
+		kind = GuardianApprovalReviewActionKindApplyPatch
+		count++
+	}
+	if value.Command != nil {
+		payload = value.Command
+		kind = GuardianApprovalReviewActionKindCommand
+		count++
+	}
+	if value.Execve != nil {
+		payload = value.Execve
+		kind = GuardianApprovalReviewActionKindExecve
+		count++
+	}
+	if value.McpToolCall != nil {
+		payload = value.McpToolCall
+		kind = GuardianApprovalReviewActionKindMcpToolCall
+		count++
+	}
+	if value.NetworkAccess != nil {
+		payload = value.NetworkAccess
+		kind = GuardianApprovalReviewActionKindNetworkAccess
+		count++
+	}
+	if value.RequestPermissions != nil {
+		payload = value.RequestPermissions
+		kind = GuardianApprovalReviewActionKindRequestPermissions
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("GuardianApprovalReviewAction: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value GuardianApprovalReviewAction) Kind() GuardianApprovalReviewActionKind { return value.kind }
+func (value GuardianApprovalReviewAction) Kind() GuardianApprovalReviewActionKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ApplyPatch != nil {
+		return GuardianApprovalReviewActionKindApplyPatch
+	}
+	if value.Command != nil {
+		return GuardianApprovalReviewActionKindCommand
+	}
+	if value.Execve != nil {
+		return GuardianApprovalReviewActionKindExecve
+	}
+	if value.McpToolCall != nil {
+		return GuardianApprovalReviewActionKindMcpToolCall
+	}
+	if value.NetworkAccess != nil {
+		return GuardianApprovalReviewActionKindNetworkAccess
+	}
+	if value.RequestPermissions != nil {
+		return GuardianApprovalReviewActionKindRequestPermissions
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value GuardianApprovalReviewAction) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value GuardianApprovalReviewAction) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case GuardianApprovalReviewActionKindApplyPatch:
 		return true
 	case GuardianApprovalReviewActionKindCommand:
@@ -1806,8 +3105,38 @@ const (
 	LoginAccountParamsKindChatgptDeviceCode LoginAccountParamsKind = "chatgptDeviceCode"
 )
 
-// LoginAccountParams preserves the complete JSON payload for a discriminated union.
+// ApiKeyLoginAccountParams is the "apiKey" variant of LoginAccountParams; the "type" discriminator is added during marshaling.
+type ApiKeyLoginAccountParams struct {
+	ApiKey string `json:"apiKey"`
+}
+
+// ChatgptLoginAccountParams is the "chatgpt" variant of LoginAccountParams; the "type" discriminator is added during marshaling.
+type ChatgptLoginAccountParams struct {
+	AppBrand                  *LoginAppBrand `json:"appBrand,omitempty,omitzero"`
+	CodexStreamlinedLogin     bool           `json:"codexStreamlinedLogin,omitempty,omitzero"`
+	UseHostedLoginSuccessPage bool           `json:"useHostedLoginSuccessPage,omitempty,omitzero"`
+}
+
+// ChatgptAuthTokensLoginAccountParams is the "chatgptAuthTokens" variant of LoginAccountParams; the "type" discriminator is added during marshaling.
+type ChatgptAuthTokensLoginAccountParams struct {
+	AccessToken      string  `json:"accessToken"`
+	ChatgptAccountID string  `json:"chatgptAccountId"`
+	ChatgptPlanType  *string `json:"chatgptPlanType,omitempty,omitzero"`
+}
+
+// ChatgptDeviceCodeLoginAccountParams is the "chatgptDeviceCode" variant of LoginAccountParams; the "type" discriminator is added during marshaling.
+type ChatgptDeviceCodeLoginAccountParams struct {
+}
+
+// LoginAccountParams is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type LoginAccountParams struct {
+	ApiKey            *ApiKeyLoginAccountParams
+	Chatgpt           *ChatgptLoginAccountParams
+	ChatgptAuthTokens *ChatgptAuthTokensLoginAccountParams
+	ChatgptDeviceCode *ChatgptDeviceCodeLoginAccountParams
+
 	kind LoginAccountParamsKind
 	raw  json.RawMessage
 }
@@ -1828,47 +3157,124 @@ func (value *LoginAccountParams) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode LoginAccountParams: %w", err)
 	}
+	*value = LoginAccountParams{kind: LoginAccountParamsKind(kind), raw: raw}
 	switch LoginAccountParamsKind(kind) {
 	case LoginAccountParamsKindApiKey:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountParams", kind, "apiKey", "type"); err != nil {
 			return err
 		}
+		var variant ApiKeyLoginAccountParams
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountParams variant apiKey: %w", err)
+		}
+		value.ApiKey = &variant
 	case LoginAccountParamsKindChatgpt:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountParams", kind, "type"); err != nil {
 			return err
 		}
+		var variant ChatgptLoginAccountParams
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountParams variant chatgpt: %w", err)
+		}
+		value.Chatgpt = &variant
 	case LoginAccountParamsKindChatgptAuthTokens:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountParams", kind, "accessToken", "chatgptAccountId", "type"); err != nil {
 			return err
 		}
+		var variant ChatgptAuthTokensLoginAccountParams
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountParams variant chatgptAuthTokens: %w", err)
+		}
+		value.ChatgptAuthTokens = &variant
 	case LoginAccountParamsKindChatgptDeviceCode:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountParams", kind, "type"); err != nil {
 			return err
 		}
+		var variant ChatgptDeviceCodeLoginAccountParams
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountParams variant chatgptDeviceCode: %w", err)
+		}
+		value.ChatgptDeviceCode = &variant
 	}
-	value.kind = LoginAccountParamsKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value LoginAccountParams) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind LoginAccountParamsKind
+	count := 0
+	if value.ApiKey != nil {
+		payload = value.ApiKey
+		kind = LoginAccountParamsKindApiKey
+		count++
+	}
+	if value.Chatgpt != nil {
+		payload = value.Chatgpt
+		kind = LoginAccountParamsKindChatgpt
+		count++
+	}
+	if value.ChatgptAuthTokens != nil {
+		payload = value.ChatgptAuthTokens
+		kind = LoginAccountParamsKindChatgptAuthTokens
+		count++
+	}
+	if value.ChatgptDeviceCode != nil {
+		payload = value.ChatgptDeviceCode
+		kind = LoginAccountParamsKindChatgptDeviceCode
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("LoginAccountParams: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value LoginAccountParams) Kind() LoginAccountParamsKind { return value.kind }
+func (value LoginAccountParams) Kind() LoginAccountParamsKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ApiKey != nil {
+		return LoginAccountParamsKindApiKey
+	}
+	if value.Chatgpt != nil {
+		return LoginAccountParamsKindChatgpt
+	}
+	if value.ChatgptAuthTokens != nil {
+		return LoginAccountParamsKindChatgptAuthTokens
+	}
+	if value.ChatgptDeviceCode != nil {
+		return LoginAccountParamsKindChatgptDeviceCode
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value LoginAccountParams) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value LoginAccountParams) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case LoginAccountParamsKindApiKey:
 		return true
 	case LoginAccountParamsKindChatgpt:
@@ -1892,8 +3298,36 @@ const (
 	LoginAccountResponseKindChatgptDeviceCode LoginAccountResponseKind = "chatgptDeviceCode"
 )
 
-// LoginAccountResponse preserves the complete JSON payload for a discriminated union.
+// ApiKeyLoginAccountResponse is the "apiKey" variant of LoginAccountResponse; the "type" discriminator is added during marshaling.
+type ApiKeyLoginAccountResponse struct {
+}
+
+// ChatgptLoginAccountResponse is the "chatgpt" variant of LoginAccountResponse; the "type" discriminator is added during marshaling.
+type ChatgptLoginAccountResponse struct {
+	AuthURL string `json:"authUrl"`
+	LoginID string `json:"loginId"`
+}
+
+// ChatgptAuthTokensLoginAccountResponse is the "chatgptAuthTokens" variant of LoginAccountResponse; the "type" discriminator is added during marshaling.
+type ChatgptAuthTokensLoginAccountResponse struct {
+}
+
+// ChatgptDeviceCodeLoginAccountResponse is the "chatgptDeviceCode" variant of LoginAccountResponse; the "type" discriminator is added during marshaling.
+type ChatgptDeviceCodeLoginAccountResponse struct {
+	LoginID         string `json:"loginId"`
+	UserCode        string `json:"userCode"`
+	VerificationURL string `json:"verificationUrl"`
+}
+
+// LoginAccountResponse is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type LoginAccountResponse struct {
+	ApiKey            *ApiKeyLoginAccountResponse
+	Chatgpt           *ChatgptLoginAccountResponse
+	ChatgptAuthTokens *ChatgptAuthTokensLoginAccountResponse
+	ChatgptDeviceCode *ChatgptDeviceCodeLoginAccountResponse
+
 	kind LoginAccountResponseKind
 	raw  json.RawMessage
 }
@@ -1914,47 +3348,124 @@ func (value *LoginAccountResponse) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode LoginAccountResponse: %w", err)
 	}
+	*value = LoginAccountResponse{kind: LoginAccountResponseKind(kind), raw: raw}
 	switch LoginAccountResponseKind(kind) {
 	case LoginAccountResponseKindApiKey:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountResponse", kind, "type"); err != nil {
 			return err
 		}
+		var variant ApiKeyLoginAccountResponse
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountResponse variant apiKey: %w", err)
+		}
+		value.ApiKey = &variant
 	case LoginAccountResponseKindChatgpt:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountResponse", kind, "authUrl", "loginId", "type"); err != nil {
 			return err
 		}
+		var variant ChatgptLoginAccountResponse
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountResponse variant chatgpt: %w", err)
+		}
+		value.Chatgpt = &variant
 	case LoginAccountResponseKindChatgptAuthTokens:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountResponse", kind, "type"); err != nil {
 			return err
 		}
+		var variant ChatgptAuthTokensLoginAccountResponse
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountResponse variant chatgptAuthTokens: %w", err)
+		}
+		value.ChatgptAuthTokens = &variant
 	case LoginAccountResponseKindChatgptDeviceCode:
 		if err := requireDiscriminatedUnionFields(raw, "LoginAccountResponse", kind, "loginId", "type", "userCode", "verificationUrl"); err != nil {
 			return err
 		}
+		var variant ChatgptDeviceCodeLoginAccountResponse
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode LoginAccountResponse variant chatgptDeviceCode: %w", err)
+		}
+		value.ChatgptDeviceCode = &variant
 	}
-	value.kind = LoginAccountResponseKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value LoginAccountResponse) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind LoginAccountResponseKind
+	count := 0
+	if value.ApiKey != nil {
+		payload = value.ApiKey
+		kind = LoginAccountResponseKindApiKey
+		count++
+	}
+	if value.Chatgpt != nil {
+		payload = value.Chatgpt
+		kind = LoginAccountResponseKindChatgpt
+		count++
+	}
+	if value.ChatgptAuthTokens != nil {
+		payload = value.ChatgptAuthTokens
+		kind = LoginAccountResponseKindChatgptAuthTokens
+		count++
+	}
+	if value.ChatgptDeviceCode != nil {
+		payload = value.ChatgptDeviceCode
+		kind = LoginAccountResponseKindChatgptDeviceCode
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("LoginAccountResponse: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value LoginAccountResponse) Kind() LoginAccountResponseKind { return value.kind }
+func (value LoginAccountResponse) Kind() LoginAccountResponseKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ApiKey != nil {
+		return LoginAccountResponseKindApiKey
+	}
+	if value.Chatgpt != nil {
+		return LoginAccountResponseKindChatgpt
+	}
+	if value.ChatgptAuthTokens != nil {
+		return LoginAccountResponseKindChatgptAuthTokens
+	}
+	if value.ChatgptDeviceCode != nil {
+		return LoginAccountResponseKindChatgptDeviceCode
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value LoginAccountResponse) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value LoginAccountResponse) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case LoginAccountResponseKindApiKey:
 		return true
 	case LoginAccountResponseKindChatgpt:
@@ -1978,8 +3489,40 @@ const (
 	ParsedCommandKindUnknown   ParsedCommandKind = "unknown"
 )
 
-// ParsedCommand preserves the complete JSON payload for a discriminated union.
+// ListFilesParsedCommand is the "list_files" variant of ParsedCommand; the "type" discriminator is added during marshaling.
+type ListFilesParsedCommand struct {
+	Cmd  string  `json:"cmd"`
+	Path *string `json:"path,omitempty,omitzero"`
+}
+
+// ReadParsedCommand is the "read" variant of ParsedCommand; the "type" discriminator is added during marshaling.
+type ReadParsedCommand struct {
+	Cmd  string `json:"cmd"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// SearchParsedCommand is the "search" variant of ParsedCommand; the "type" discriminator is added during marshaling.
+type SearchParsedCommand struct {
+	Cmd   string  `json:"cmd"`
+	Path  *string `json:"path,omitempty,omitzero"`
+	Query *string `json:"query,omitempty,omitzero"`
+}
+
+// UnknownParsedCommand is the "unknown" variant of ParsedCommand; the "type" discriminator is added during marshaling.
+type UnknownParsedCommand struct {
+	Cmd string `json:"cmd"`
+}
+
+// ParsedCommand is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ParsedCommand struct {
+	ListFiles *ListFilesParsedCommand
+	Read      *ReadParsedCommand
+	Search    *SearchParsedCommand
+	Unknown   *UnknownParsedCommand
+
 	kind ParsedCommandKind
 	raw  json.RawMessage
 }
@@ -2000,47 +3543,124 @@ func (value *ParsedCommand) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ParsedCommand: %w", err)
 	}
+	*value = ParsedCommand{kind: ParsedCommandKind(kind), raw: raw}
 	switch ParsedCommandKind(kind) {
 	case ParsedCommandKindListFiles:
 		if err := requireDiscriminatedUnionFields(raw, "ParsedCommand", kind, "cmd", "type"); err != nil {
 			return err
 		}
+		var variant ListFilesParsedCommand
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ParsedCommand variant list_files: %w", err)
+		}
+		value.ListFiles = &variant
 	case ParsedCommandKindRead:
 		if err := requireDiscriminatedUnionFields(raw, "ParsedCommand", kind, "cmd", "name", "path", "type"); err != nil {
 			return err
 		}
+		var variant ReadParsedCommand
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ParsedCommand variant read: %w", err)
+		}
+		value.Read = &variant
 	case ParsedCommandKindSearch:
 		if err := requireDiscriminatedUnionFields(raw, "ParsedCommand", kind, "cmd", "type"); err != nil {
 			return err
 		}
+		var variant SearchParsedCommand
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ParsedCommand variant search: %w", err)
+		}
+		value.Search = &variant
 	case ParsedCommandKindUnknown:
 		if err := requireDiscriminatedUnionFields(raw, "ParsedCommand", kind, "cmd", "type"); err != nil {
 			return err
 		}
+		var variant UnknownParsedCommand
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ParsedCommand variant unknown: %w", err)
+		}
+		value.Unknown = &variant
 	}
-	value.kind = ParsedCommandKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ParsedCommand) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ParsedCommandKind
+	count := 0
+	if value.ListFiles != nil {
+		payload = value.ListFiles
+		kind = ParsedCommandKindListFiles
+		count++
+	}
+	if value.Read != nil {
+		payload = value.Read
+		kind = ParsedCommandKindRead
+		count++
+	}
+	if value.Search != nil {
+		payload = value.Search
+		kind = ParsedCommandKindSearch
+		count++
+	}
+	if value.Unknown != nil {
+		payload = value.Unknown
+		kind = ParsedCommandKindUnknown
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ParsedCommand: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ParsedCommand) Kind() ParsedCommandKind { return value.kind }
+func (value ParsedCommand) Kind() ParsedCommandKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ListFiles != nil {
+		return ParsedCommandKindListFiles
+	}
+	if value.Read != nil {
+		return ParsedCommandKindRead
+	}
+	if value.Search != nil {
+		return ParsedCommandKindSearch
+	}
+	if value.Unknown != nil {
+		return ParsedCommandKindUnknown
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ParsedCommand) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ParsedCommand) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ParsedCommandKindListFiles:
 		return true
 	case ParsedCommandKindRead:
@@ -2063,8 +3683,27 @@ const (
 	PatchChangeKindKindUpdate PatchChangeKindKind = "update"
 )
 
-// PatchChangeKind preserves the complete JSON payload for a discriminated union.
+// AddPatchChangeKind is the "add" variant of PatchChangeKind; the "type" discriminator is added during marshaling.
+type AddPatchChangeKind struct {
+}
+
+// DeletePatchChangeKind is the "delete" variant of PatchChangeKind; the "type" discriminator is added during marshaling.
+type DeletePatchChangeKind struct {
+}
+
+// UpdatePatchChangeKind is the "update" variant of PatchChangeKind; the "type" discriminator is added during marshaling.
+type UpdatePatchChangeKind struct {
+	MovePath *string `json:"move_path,omitempty,omitzero"`
+}
+
+// PatchChangeKind is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type PatchChangeKind struct {
+	Add    *AddPatchChangeKind
+	Delete *DeletePatchChangeKind
+	Update *UpdatePatchChangeKind
+
 	kind PatchChangeKindKind
 	raw  json.RawMessage
 }
@@ -2085,43 +3724,107 @@ func (value *PatchChangeKind) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode PatchChangeKind: %w", err)
 	}
+	*value = PatchChangeKind{kind: PatchChangeKindKind(kind), raw: raw}
 	switch PatchChangeKindKind(kind) {
 	case PatchChangeKindKindAdd:
 		if err := requireDiscriminatedUnionFields(raw, "PatchChangeKind", kind, "type"); err != nil {
 			return err
 		}
+		var variant AddPatchChangeKind
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PatchChangeKind variant add: %w", err)
+		}
+		value.Add = &variant
 	case PatchChangeKindKindDelete:
 		if err := requireDiscriminatedUnionFields(raw, "PatchChangeKind", kind, "type"); err != nil {
 			return err
 		}
+		var variant DeletePatchChangeKind
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PatchChangeKind variant delete: %w", err)
+		}
+		value.Delete = &variant
 	case PatchChangeKindKindUpdate:
 		if err := requireDiscriminatedUnionFields(raw, "PatchChangeKind", kind, "type"); err != nil {
 			return err
 		}
+		var variant UpdatePatchChangeKind
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PatchChangeKind variant update: %w", err)
+		}
+		value.Update = &variant
 	}
-	value.kind = PatchChangeKindKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value PatchChangeKind) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind PatchChangeKindKind
+	count := 0
+	if value.Add != nil {
+		payload = value.Add
+		kind = PatchChangeKindKindAdd
+		count++
+	}
+	if value.Delete != nil {
+		payload = value.Delete
+		kind = PatchChangeKindKindDelete
+		count++
+	}
+	if value.Update != nil {
+		payload = value.Update
+		kind = PatchChangeKindKindUpdate
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("PatchChangeKind: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value PatchChangeKind) Kind() PatchChangeKindKind { return value.kind }
+func (value PatchChangeKind) Kind() PatchChangeKindKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Add != nil {
+		return PatchChangeKindKindAdd
+	}
+	if value.Delete != nil {
+		return PatchChangeKindKindDelete
+	}
+	if value.Update != nil {
+		return PatchChangeKindKindUpdate
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value PatchChangeKind) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value PatchChangeKind) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case PatchChangeKindKindAdd:
 		return true
 	case PatchChangeKindKindDelete:
@@ -2143,8 +3846,39 @@ const (
 	PluginSourceKindRemote PluginSourceKind = "remote"
 )
 
-// PluginSource preserves the complete JSON payload for a discriminated union.
+// GitPluginSource is the "git" variant of PluginSource; the "type" discriminator is added during marshaling.
+type GitPluginSource struct {
+	Path    *string `json:"path,omitempty,omitzero"`
+	RefName *string `json:"refName,omitempty,omitzero"`
+	Sha     *string `json:"sha,omitempty,omitzero"`
+	URL     string  `json:"url"`
+}
+
+// LocalPluginSource is the "local" variant of PluginSource; the "type" discriminator is added during marshaling.
+type LocalPluginSource struct {
+	Path AbsolutePathBuf `json:"path"`
+}
+
+// NpmPluginSource is the "npm" variant of PluginSource; the "type" discriminator is added during marshaling.
+type NpmPluginSource struct {
+	Package  string  `json:"package"`
+	Registry *string `json:"registry,omitempty,omitzero"`
+	Version  *string `json:"version,omitempty,omitzero"`
+}
+
+// RemotePluginSource is the "remote" variant of PluginSource; the "type" discriminator is added during marshaling.
+type RemotePluginSource struct {
+}
+
+// PluginSource is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type PluginSource struct {
+	Git    *GitPluginSource
+	Local  *LocalPluginSource
+	Npm    *NpmPluginSource
+	Remote *RemotePluginSource
+
 	kind PluginSourceKind
 	raw  json.RawMessage
 }
@@ -2165,47 +3899,124 @@ func (value *PluginSource) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode PluginSource: %w", err)
 	}
+	*value = PluginSource{kind: PluginSourceKind(kind), raw: raw}
 	switch PluginSourceKind(kind) {
 	case PluginSourceKindGit:
 		if err := requireDiscriminatedUnionFields(raw, "PluginSource", kind, "type", "url"); err != nil {
 			return err
 		}
+		var variant GitPluginSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PluginSource variant git: %w", err)
+		}
+		value.Git = &variant
 	case PluginSourceKindLocal:
 		if err := requireDiscriminatedUnionFields(raw, "PluginSource", kind, "path", "type"); err != nil {
 			return err
 		}
+		var variant LocalPluginSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PluginSource variant local: %w", err)
+		}
+		value.Local = &variant
 	case PluginSourceKindNpm:
 		if err := requireDiscriminatedUnionFields(raw, "PluginSource", kind, "package", "type"); err != nil {
 			return err
 		}
+		var variant NpmPluginSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PluginSource variant npm: %w", err)
+		}
+		value.Npm = &variant
 	case PluginSourceKindRemote:
 		if err := requireDiscriminatedUnionFields(raw, "PluginSource", kind, "type"); err != nil {
 			return err
 		}
+		var variant RemotePluginSource
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode PluginSource variant remote: %w", err)
+		}
+		value.Remote = &variant
 	}
-	value.kind = PluginSourceKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value PluginSource) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind PluginSourceKind
+	count := 0
+	if value.Git != nil {
+		payload = value.Git
+		kind = PluginSourceKindGit
+		count++
+	}
+	if value.Local != nil {
+		payload = value.Local
+		kind = PluginSourceKindLocal
+		count++
+	}
+	if value.Npm != nil {
+		payload = value.Npm
+		kind = PluginSourceKindNpm
+		count++
+	}
+	if value.Remote != nil {
+		payload = value.Remote
+		kind = PluginSourceKindRemote
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("PluginSource: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value PluginSource) Kind() PluginSourceKind { return value.kind }
+func (value PluginSource) Kind() PluginSourceKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Git != nil {
+		return PluginSourceKindGit
+	}
+	if value.Local != nil {
+		return PluginSourceKindLocal
+	}
+	if value.Npm != nil {
+		return PluginSourceKindNpm
+	}
+	if value.Remote != nil {
+		return PluginSourceKindRemote
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value PluginSource) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value PluginSource) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case PluginSourceKindGit:
 		return true
 	case PluginSourceKindLocal:
@@ -2227,8 +4038,23 @@ const (
 	ReasoningItemContentKindText          ReasoningItemContentKind = "text"
 )
 
-// ReasoningItemContent preserves the complete JSON payload for a discriminated union.
+// ReasoningTextReasoningItemContent is the "reasoning_text" variant of ReasoningItemContent; the "type" discriminator is added during marshaling.
+type ReasoningTextReasoningItemContent struct {
+	Text string `json:"text"`
+}
+
+// TextReasoningItemContent is the "text" variant of ReasoningItemContent; the "type" discriminator is added during marshaling.
+type TextReasoningItemContent struct {
+	Text string `json:"text"`
+}
+
+// ReasoningItemContent is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ReasoningItemContent struct {
+	ReasoningText *ReasoningTextReasoningItemContent
+	Text          *TextReasoningItemContent
+
 	kind ReasoningItemContentKind
 	raw  json.RawMessage
 }
@@ -2249,39 +4075,90 @@ func (value *ReasoningItemContent) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ReasoningItemContent: %w", err)
 	}
+	*value = ReasoningItemContent{kind: ReasoningItemContentKind(kind), raw: raw}
 	switch ReasoningItemContentKind(kind) {
 	case ReasoningItemContentKindReasoningText:
 		if err := requireDiscriminatedUnionFields(raw, "ReasoningItemContent", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant ReasoningTextReasoningItemContent
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReasoningItemContent variant reasoning_text: %w", err)
+		}
+		value.ReasoningText = &variant
 	case ReasoningItemContentKindText:
 		if err := requireDiscriminatedUnionFields(raw, "ReasoningItemContent", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant TextReasoningItemContent
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReasoningItemContent variant text: %w", err)
+		}
+		value.Text = &variant
 	}
-	value.kind = ReasoningItemContentKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ReasoningItemContent) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ReasoningItemContentKind
+	count := 0
+	if value.ReasoningText != nil {
+		payload = value.ReasoningText
+		kind = ReasoningItemContentKindReasoningText
+		count++
+	}
+	if value.Text != nil {
+		payload = value.Text
+		kind = ReasoningItemContentKindText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ReasoningItemContent: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ReasoningItemContent) Kind() ReasoningItemContentKind { return value.kind }
+func (value ReasoningItemContent) Kind() ReasoningItemContentKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.ReasoningText != nil {
+		return ReasoningItemContentKindReasoningText
+	}
+	if value.Text != nil {
+		return ReasoningItemContentKindText
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ReasoningItemContent) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ReasoningItemContent) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ReasoningItemContentKindReasoningText:
 		return true
 	case ReasoningItemContentKindText:
@@ -2313,8 +4190,160 @@ const (
 	ResponseItemKindWebSearchCall        ResponseItemKind = "web_search_call"
 )
 
-// ResponseItem preserves the complete JSON payload for a discriminated union.
+// AgentMessageResponseItem is the "agent_message" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type AgentMessageResponseItem struct {
+	Author                                 string                                  `json:"author"`
+	Content                                []AgentMessageInputContent              `json:"content"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Recipient                              string                                  `json:"recipient"`
+}
+
+// CompactionResponseItem is the "compaction" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type CompactionResponseItem struct {
+	EncryptedContent                       string                                  `json:"encrypted_content"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+}
+
+// CompactionTriggerResponseItem is the "compaction_trigger" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type CompactionTriggerResponseItem struct {
+}
+
+// ContextCompactionResponseItem is the "context_compaction" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type ContextCompactionResponseItem struct {
+	EncryptedContent                       *string                                 `json:"encrypted_content,omitempty,omitzero"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+}
+
+// CustomToolCallResponseItem is the "custom_tool_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type CustomToolCallResponseItem struct {
+	CallID                                 string                                  `json:"call_id"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	Input                                  string                                  `json:"input"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Name                                   string                                  `json:"name"`
+	Namespace                              *string                                 `json:"namespace,omitempty,omitzero"`
+	Status                                 *string                                 `json:"status,omitempty,omitzero"`
+}
+
+// CustomToolCallOutputResponseItem is the "custom_tool_call_output" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type CustomToolCallOutputResponseItem struct {
+	CallID                                 string                                  `json:"call_id"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Name                                   *string                                 `json:"name,omitempty,omitzero"`
+	Output                                 FunctionCallOutputBody                  `json:"output"`
+}
+
+// FunctionCallResponseItem is the "function_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type FunctionCallResponseItem struct {
+	Arguments                              string                                  `json:"arguments"`
+	CallID                                 string                                  `json:"call_id"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Name                                   string                                  `json:"name"`
+	Namespace                              *string                                 `json:"namespace,omitempty,omitzero"`
+}
+
+// FunctionCallOutputResponseItem is the "function_call_output" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type FunctionCallOutputResponseItem struct {
+	CallID                                 string                                  `json:"call_id"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Output                                 FunctionCallOutputBody                  `json:"output"`
+}
+
+// ImageGenerationCallResponseItem is the "image_generation_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type ImageGenerationCallResponseItem struct {
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Result                                 string                                  `json:"result"`
+	RevisedPrompt                          *string                                 `json:"revised_prompt,omitempty,omitzero"`
+	Status                                 string                                  `json:"status"`
+}
+
+// LocalShellCallResponseItem is the "local_shell_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type LocalShellCallResponseItem struct {
+	Action                                 LocalShellAction                        `json:"action"`
+	CallID                                 *string                                 `json:"call_id,omitempty,omitzero"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Status                                 LocalShellStatus                        `json:"status"`
+}
+
+// MessageResponseItem is the "message" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type MessageResponseItem struct {
+	Content                                []ContentItem                           `json:"content"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Phase                                  *MessagePhase                           `json:"phase,omitempty,omitzero"`
+	Role                                   string                                  `json:"role"`
+}
+
+// OtherResponseItem is the "other" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type OtherResponseItem struct {
+}
+
+// ReasoningResponseItem is the "reasoning" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type ReasoningResponseItem struct {
+	Content                                []ReasoningItemContent                  `json:"content,omitempty,omitzero"`
+	EncryptedContent                       *string                                 `json:"encrypted_content,omitempty,omitzero"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Summary                                []ReasoningItemReasoningSummary         `json:"summary"`
+}
+
+// ToolSearchCallResponseItem is the "tool_search_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type ToolSearchCallResponseItem struct {
+	Arguments                              json.RawMessage                         `json:"arguments"`
+	CallID                                 *string                                 `json:"call_id,omitempty,omitzero"`
+	Execution                              string                                  `json:"execution"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Status                                 *string                                 `json:"status,omitempty,omitzero"`
+}
+
+// ToolSearchOutputResponseItem is the "tool_search_output" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type ToolSearchOutputResponseItem struct {
+	CallID                                 *string                                 `json:"call_id,omitempty,omitzero"`
+	Execution                              string                                  `json:"execution"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Status                                 string                                  `json:"status"`
+	Tools                                  []json.RawMessage                       `json:"tools"`
+}
+
+// WebSearchCallResponseItem is the "web_search_call" variant of ResponseItem; the "type" discriminator is added during marshaling.
+type WebSearchCallResponseItem struct {
+	Action                                 *ResponsesApiWebSearchAction            `json:"action,omitempty,omitzero"`
+	ID                                     *string                                 `json:"id,omitempty,omitzero"`
+	InternalChatMessageMetadataPassthrough *InternalChatMessageMetadataPassthrough `json:"internal_chat_message_metadata_passthrough,omitempty,omitzero"`
+	Status                                 *string                                 `json:"status,omitempty,omitzero"`
+}
+
+// ResponseItem is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ResponseItem struct {
+	AgentMessage         *AgentMessageResponseItem
+	Compaction           *CompactionResponseItem
+	CompactionTrigger    *CompactionTriggerResponseItem
+	ContextCompaction    *ContextCompactionResponseItem
+	CustomToolCall       *CustomToolCallResponseItem
+	CustomToolCallOutput *CustomToolCallOutputResponseItem
+	FunctionCall         *FunctionCallResponseItem
+	FunctionCallOutput   *FunctionCallOutputResponseItem
+	ImageGenerationCall  *ImageGenerationCallResponseItem
+	LocalShellCall       *LocalShellCallResponseItem
+	Message              *MessageResponseItem
+	Other                *OtherResponseItem
+	Reasoning            *ReasoningResponseItem
+	ToolSearchCall       *ToolSearchCallResponseItem
+	ToolSearchOutput     *ToolSearchOutputResponseItem
+	WebSearchCall        *WebSearchCallResponseItem
+
 	kind ResponseItemKind
 	raw  json.RawMessage
 }
@@ -2335,95 +4364,328 @@ func (value *ResponseItem) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ResponseItem: %w", err)
 	}
+	*value = ResponseItem{kind: ResponseItemKind(kind), raw: raw}
 	switch ResponseItemKind(kind) {
 	case ResponseItemKindAgentMessage:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "author", "content", "recipient", "type"); err != nil {
 			return err
 		}
+		var variant AgentMessageResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant agent_message: %w", err)
+		}
+		value.AgentMessage = &variant
 	case ResponseItemKindCompaction:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "encrypted_content", "type"); err != nil {
 			return err
 		}
+		var variant CompactionResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant compaction: %w", err)
+		}
+		value.Compaction = &variant
 	case ResponseItemKindCompactionTrigger:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "type"); err != nil {
 			return err
 		}
+		var variant CompactionTriggerResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant compaction_trigger: %w", err)
+		}
+		value.CompactionTrigger = &variant
 	case ResponseItemKindContextCompaction:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "type"); err != nil {
 			return err
 		}
+		var variant ContextCompactionResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant context_compaction: %w", err)
+		}
+		value.ContextCompaction = &variant
 	case ResponseItemKindCustomToolCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "call_id", "input", "name", "type"); err != nil {
 			return err
 		}
+		var variant CustomToolCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant custom_tool_call: %w", err)
+		}
+		value.CustomToolCall = &variant
 	case ResponseItemKindCustomToolCallOutput:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "call_id", "output", "type"); err != nil {
 			return err
 		}
+		var variant CustomToolCallOutputResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant custom_tool_call_output: %w", err)
+		}
+		value.CustomToolCallOutput = &variant
 	case ResponseItemKindFunctionCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "arguments", "call_id", "name", "type"); err != nil {
 			return err
 		}
+		var variant FunctionCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant function_call: %w", err)
+		}
+		value.FunctionCall = &variant
 	case ResponseItemKindFunctionCallOutput:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "call_id", "output", "type"); err != nil {
 			return err
 		}
+		var variant FunctionCallOutputResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant function_call_output: %w", err)
+		}
+		value.FunctionCallOutput = &variant
 	case ResponseItemKindImageGenerationCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "result", "status", "type"); err != nil {
 			return err
 		}
+		var variant ImageGenerationCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant image_generation_call: %w", err)
+		}
+		value.ImageGenerationCall = &variant
 	case ResponseItemKindLocalShellCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "action", "status", "type"); err != nil {
 			return err
 		}
+		var variant LocalShellCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant local_shell_call: %w", err)
+		}
+		value.LocalShellCall = &variant
 	case ResponseItemKindMessage:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "content", "role", "type"); err != nil {
 			return err
 		}
+		var variant MessageResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant message: %w", err)
+		}
+		value.Message = &variant
 	case ResponseItemKindOther:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "type"); err != nil {
 			return err
 		}
+		var variant OtherResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant other: %w", err)
+		}
+		value.Other = &variant
 	case ResponseItemKindReasoning:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "summary", "type"); err != nil {
 			return err
 		}
+		var variant ReasoningResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant reasoning: %w", err)
+		}
+		value.Reasoning = &variant
 	case ResponseItemKindToolSearchCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "arguments", "execution", "type"); err != nil {
 			return err
 		}
+		var variant ToolSearchCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant tool_search_call: %w", err)
+		}
+		value.ToolSearchCall = &variant
 	case ResponseItemKindToolSearchOutput:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "execution", "status", "tools", "type"); err != nil {
 			return err
 		}
+		var variant ToolSearchOutputResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant tool_search_output: %w", err)
+		}
+		value.ToolSearchOutput = &variant
 	case ResponseItemKindWebSearchCall:
 		if err := requireDiscriminatedUnionFields(raw, "ResponseItem", kind, "type"); err != nil {
 			return err
 		}
+		var variant WebSearchCallResponseItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponseItem variant web_search_call: %w", err)
+		}
+		value.WebSearchCall = &variant
 	}
-	value.kind = ResponseItemKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ResponseItem) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ResponseItemKind
+	count := 0
+	if value.AgentMessage != nil {
+		payload = value.AgentMessage
+		kind = ResponseItemKindAgentMessage
+		count++
+	}
+	if value.Compaction != nil {
+		payload = value.Compaction
+		kind = ResponseItemKindCompaction
+		count++
+	}
+	if value.CompactionTrigger != nil {
+		payload = value.CompactionTrigger
+		kind = ResponseItemKindCompactionTrigger
+		count++
+	}
+	if value.ContextCompaction != nil {
+		payload = value.ContextCompaction
+		kind = ResponseItemKindContextCompaction
+		count++
+	}
+	if value.CustomToolCall != nil {
+		payload = value.CustomToolCall
+		kind = ResponseItemKindCustomToolCall
+		count++
+	}
+	if value.CustomToolCallOutput != nil {
+		payload = value.CustomToolCallOutput
+		kind = ResponseItemKindCustomToolCallOutput
+		count++
+	}
+	if value.FunctionCall != nil {
+		payload = value.FunctionCall
+		kind = ResponseItemKindFunctionCall
+		count++
+	}
+	if value.FunctionCallOutput != nil {
+		payload = value.FunctionCallOutput
+		kind = ResponseItemKindFunctionCallOutput
+		count++
+	}
+	if value.ImageGenerationCall != nil {
+		payload = value.ImageGenerationCall
+		kind = ResponseItemKindImageGenerationCall
+		count++
+	}
+	if value.LocalShellCall != nil {
+		payload = value.LocalShellCall
+		kind = ResponseItemKindLocalShellCall
+		count++
+	}
+	if value.Message != nil {
+		payload = value.Message
+		kind = ResponseItemKindMessage
+		count++
+	}
+	if value.Other != nil {
+		payload = value.Other
+		kind = ResponseItemKindOther
+		count++
+	}
+	if value.Reasoning != nil {
+		payload = value.Reasoning
+		kind = ResponseItemKindReasoning
+		count++
+	}
+	if value.ToolSearchCall != nil {
+		payload = value.ToolSearchCall
+		kind = ResponseItemKindToolSearchCall
+		count++
+	}
+	if value.ToolSearchOutput != nil {
+		payload = value.ToolSearchOutput
+		kind = ResponseItemKindToolSearchOutput
+		count++
+	}
+	if value.WebSearchCall != nil {
+		payload = value.WebSearchCall
+		kind = ResponseItemKindWebSearchCall
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ResponseItem: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ResponseItem) Kind() ResponseItemKind { return value.kind }
+func (value ResponseItem) Kind() ResponseItemKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.AgentMessage != nil {
+		return ResponseItemKindAgentMessage
+	}
+	if value.Compaction != nil {
+		return ResponseItemKindCompaction
+	}
+	if value.CompactionTrigger != nil {
+		return ResponseItemKindCompactionTrigger
+	}
+	if value.ContextCompaction != nil {
+		return ResponseItemKindContextCompaction
+	}
+	if value.CustomToolCall != nil {
+		return ResponseItemKindCustomToolCall
+	}
+	if value.CustomToolCallOutput != nil {
+		return ResponseItemKindCustomToolCallOutput
+	}
+	if value.FunctionCall != nil {
+		return ResponseItemKindFunctionCall
+	}
+	if value.FunctionCallOutput != nil {
+		return ResponseItemKindFunctionCallOutput
+	}
+	if value.ImageGenerationCall != nil {
+		return ResponseItemKindImageGenerationCall
+	}
+	if value.LocalShellCall != nil {
+		return ResponseItemKindLocalShellCall
+	}
+	if value.Message != nil {
+		return ResponseItemKindMessage
+	}
+	if value.Other != nil {
+		return ResponseItemKindOther
+	}
+	if value.Reasoning != nil {
+		return ResponseItemKindReasoning
+	}
+	if value.ToolSearchCall != nil {
+		return ResponseItemKindToolSearchCall
+	}
+	if value.ToolSearchOutput != nil {
+		return ResponseItemKindToolSearchOutput
+	}
+	if value.WebSearchCall != nil {
+		return ResponseItemKindWebSearchCall
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ResponseItem) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ResponseItem) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ResponseItemKindAgentMessage:
 		return true
 	case ResponseItemKindCompaction:
@@ -2471,8 +4733,36 @@ const (
 	ResponsesApiWebSearchActionKindSearch     ResponsesApiWebSearchActionKind = "search"
 )
 
-// ResponsesApiWebSearchAction preserves the complete JSON payload for a discriminated union.
+// FindInPageResponsesApiWebSearchAction is the "find_in_page" variant of ResponsesApiWebSearchAction; the "type" discriminator is added during marshaling.
+type FindInPageResponsesApiWebSearchAction struct {
+	Pattern *string `json:"pattern,omitempty,omitzero"`
+	URL     *string `json:"url,omitempty,omitzero"`
+}
+
+// OpenPageResponsesApiWebSearchAction is the "open_page" variant of ResponsesApiWebSearchAction; the "type" discriminator is added during marshaling.
+type OpenPageResponsesApiWebSearchAction struct {
+	URL *string `json:"url,omitempty,omitzero"`
+}
+
+// OtherResponsesApiWebSearchAction is the "other" variant of ResponsesApiWebSearchAction; the "type" discriminator is added during marshaling.
+type OtherResponsesApiWebSearchAction struct {
+}
+
+// SearchResponsesApiWebSearchAction is the "search" variant of ResponsesApiWebSearchAction; the "type" discriminator is added during marshaling.
+type SearchResponsesApiWebSearchAction struct {
+	Queries []string `json:"queries,omitempty,omitzero"`
+	Query   *string  `json:"query,omitempty,omitzero"`
+}
+
+// ResponsesApiWebSearchAction is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ResponsesApiWebSearchAction struct {
+	FindInPage *FindInPageResponsesApiWebSearchAction
+	OpenPage   *OpenPageResponsesApiWebSearchAction
+	Other      *OtherResponsesApiWebSearchAction
+	Search     *SearchResponsesApiWebSearchAction
+
 	kind ResponsesApiWebSearchActionKind
 	raw  json.RawMessage
 }
@@ -2493,47 +4783,124 @@ func (value *ResponsesApiWebSearchAction) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ResponsesApiWebSearchAction: %w", err)
 	}
+	*value = ResponsesApiWebSearchAction{kind: ResponsesApiWebSearchActionKind(kind), raw: raw}
 	switch ResponsesApiWebSearchActionKind(kind) {
 	case ResponsesApiWebSearchActionKindFindInPage:
 		if err := requireDiscriminatedUnionFields(raw, "ResponsesApiWebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant FindInPageResponsesApiWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponsesApiWebSearchAction variant find_in_page: %w", err)
+		}
+		value.FindInPage = &variant
 	case ResponsesApiWebSearchActionKindOpenPage:
 		if err := requireDiscriminatedUnionFields(raw, "ResponsesApiWebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant OpenPageResponsesApiWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponsesApiWebSearchAction variant open_page: %w", err)
+		}
+		value.OpenPage = &variant
 	case ResponsesApiWebSearchActionKindOther:
 		if err := requireDiscriminatedUnionFields(raw, "ResponsesApiWebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant OtherResponsesApiWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponsesApiWebSearchAction variant other: %w", err)
+		}
+		value.Other = &variant
 	case ResponsesApiWebSearchActionKindSearch:
 		if err := requireDiscriminatedUnionFields(raw, "ResponsesApiWebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant SearchResponsesApiWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ResponsesApiWebSearchAction variant search: %w", err)
+		}
+		value.Search = &variant
 	}
-	value.kind = ResponsesApiWebSearchActionKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ResponsesApiWebSearchAction) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ResponsesApiWebSearchActionKind
+	count := 0
+	if value.FindInPage != nil {
+		payload = value.FindInPage
+		kind = ResponsesApiWebSearchActionKindFindInPage
+		count++
+	}
+	if value.OpenPage != nil {
+		payload = value.OpenPage
+		kind = ResponsesApiWebSearchActionKindOpenPage
+		count++
+	}
+	if value.Other != nil {
+		payload = value.Other
+		kind = ResponsesApiWebSearchActionKindOther
+		count++
+	}
+	if value.Search != nil {
+		payload = value.Search
+		kind = ResponsesApiWebSearchActionKindSearch
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ResponsesApiWebSearchAction: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ResponsesApiWebSearchAction) Kind() ResponsesApiWebSearchActionKind { return value.kind }
+func (value ResponsesApiWebSearchAction) Kind() ResponsesApiWebSearchActionKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.FindInPage != nil {
+		return ResponsesApiWebSearchActionKindFindInPage
+	}
+	if value.OpenPage != nil {
+		return ResponsesApiWebSearchActionKindOpenPage
+	}
+	if value.Other != nil {
+		return ResponsesApiWebSearchActionKindOther
+	}
+	if value.Search != nil {
+		return ResponsesApiWebSearchActionKindSearch
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ResponsesApiWebSearchAction) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ResponsesApiWebSearchAction) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ResponsesApiWebSearchActionKindFindInPage:
 		return true
 	case ResponsesApiWebSearchActionKindOpenPage:
@@ -2557,8 +4924,35 @@ const (
 	ReviewTargetKindUncommittedChanges ReviewTargetKind = "uncommittedChanges"
 )
 
-// ReviewTarget preserves the complete JSON payload for a discriminated union.
+// BaseBranchReviewTarget is the "baseBranch" variant of ReviewTarget; the "type" discriminator is added during marshaling.
+type BaseBranchReviewTarget struct {
+	Branch string `json:"branch"`
+}
+
+// CommitReviewTarget is the "commit" variant of ReviewTarget; the "type" discriminator is added during marshaling.
+type CommitReviewTarget struct {
+	Sha   string  `json:"sha"`
+	Title *string `json:"title,omitempty,omitzero"`
+}
+
+// CustomReviewTarget is the "custom" variant of ReviewTarget; the "type" discriminator is added during marshaling.
+type CustomReviewTarget struct {
+	Instructions string `json:"instructions"`
+}
+
+// UncommittedChangesReviewTarget is the "uncommittedChanges" variant of ReviewTarget; the "type" discriminator is added during marshaling.
+type UncommittedChangesReviewTarget struct {
+}
+
+// ReviewTarget is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ReviewTarget struct {
+	BaseBranch         *BaseBranchReviewTarget
+	Commit             *CommitReviewTarget
+	Custom             *CustomReviewTarget
+	UncommittedChanges *UncommittedChangesReviewTarget
+
 	kind ReviewTargetKind
 	raw  json.RawMessage
 }
@@ -2579,47 +4973,124 @@ func (value *ReviewTarget) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ReviewTarget: %w", err)
 	}
+	*value = ReviewTarget{kind: ReviewTargetKind(kind), raw: raw}
 	switch ReviewTargetKind(kind) {
 	case ReviewTargetKindBaseBranch:
 		if err := requireDiscriminatedUnionFields(raw, "ReviewTarget", kind, "branch", "type"); err != nil {
 			return err
 		}
+		var variant BaseBranchReviewTarget
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReviewTarget variant baseBranch: %w", err)
+		}
+		value.BaseBranch = &variant
 	case ReviewTargetKindCommit:
 		if err := requireDiscriminatedUnionFields(raw, "ReviewTarget", kind, "sha", "type"); err != nil {
 			return err
 		}
+		var variant CommitReviewTarget
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReviewTarget variant commit: %w", err)
+		}
+		value.Commit = &variant
 	case ReviewTargetKindCustom:
 		if err := requireDiscriminatedUnionFields(raw, "ReviewTarget", kind, "instructions", "type"); err != nil {
 			return err
 		}
+		var variant CustomReviewTarget
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReviewTarget variant custom: %w", err)
+		}
+		value.Custom = &variant
 	case ReviewTargetKindUncommittedChanges:
 		if err := requireDiscriminatedUnionFields(raw, "ReviewTarget", kind, "type"); err != nil {
 			return err
 		}
+		var variant UncommittedChangesReviewTarget
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ReviewTarget variant uncommittedChanges: %w", err)
+		}
+		value.UncommittedChanges = &variant
 	}
-	value.kind = ReviewTargetKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ReviewTarget) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ReviewTargetKind
+	count := 0
+	if value.BaseBranch != nil {
+		payload = value.BaseBranch
+		kind = ReviewTargetKindBaseBranch
+		count++
+	}
+	if value.Commit != nil {
+		payload = value.Commit
+		kind = ReviewTargetKindCommit
+		count++
+	}
+	if value.Custom != nil {
+		payload = value.Custom
+		kind = ReviewTargetKindCustom
+		count++
+	}
+	if value.UncommittedChanges != nil {
+		payload = value.UncommittedChanges
+		kind = ReviewTargetKindUncommittedChanges
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ReviewTarget: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ReviewTarget) Kind() ReviewTargetKind { return value.kind }
+func (value ReviewTarget) Kind() ReviewTargetKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.BaseBranch != nil {
+		return ReviewTargetKindBaseBranch
+	}
+	if value.Commit != nil {
+		return ReviewTargetKindCommit
+	}
+	if value.Custom != nil {
+		return ReviewTargetKindCustom
+	}
+	if value.UncommittedChanges != nil {
+		return ReviewTargetKindUncommittedChanges
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ReviewTarget) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ReviewTarget) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ReviewTargetKindBaseBranch:
 		return true
 	case ReviewTargetKindCommit:
@@ -2643,8 +5114,37 @@ const (
 	SandboxPolicyKindWorkspaceWrite   SandboxPolicyKind = "workspaceWrite"
 )
 
-// SandboxPolicy preserves the complete JSON payload for a discriminated union.
+// DangerFullAccessSandboxPolicy is the "dangerFullAccess" variant of SandboxPolicy; the "type" discriminator is added during marshaling.
+type DangerFullAccessSandboxPolicy struct {
+}
+
+// ExternalSandboxSandboxPolicy is the "externalSandbox" variant of SandboxPolicy; the "type" discriminator is added during marshaling.
+type ExternalSandboxSandboxPolicy struct {
+	NetworkAccess NetworkAccess `json:"networkAccess,omitempty,omitzero"`
+}
+
+// ReadOnlySandboxPolicy is the "readOnly" variant of SandboxPolicy; the "type" discriminator is added during marshaling.
+type ReadOnlySandboxPolicy struct {
+	NetworkAccess bool `json:"networkAccess,omitempty,omitzero"`
+}
+
+// WorkspaceWriteSandboxPolicy is the "workspaceWrite" variant of SandboxPolicy; the "type" discriminator is added during marshaling.
+type WorkspaceWriteSandboxPolicy struct {
+	ExcludeSlashTmp     bool              `json:"excludeSlashTmp,omitempty,omitzero"`
+	ExcludeTmpdirEnvVar bool              `json:"excludeTmpdirEnvVar,omitempty,omitzero"`
+	NetworkAccess       bool              `json:"networkAccess,omitempty,omitzero"`
+	WritableRoots       []AbsolutePathBuf `json:"writableRoots,omitempty,omitzero"`
+}
+
+// SandboxPolicy is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type SandboxPolicy struct {
+	DangerFullAccess *DangerFullAccessSandboxPolicy
+	ExternalSandbox  *ExternalSandboxSandboxPolicy
+	ReadOnly         *ReadOnlySandboxPolicy
+	WorkspaceWrite   *WorkspaceWriteSandboxPolicy
+
 	kind SandboxPolicyKind
 	raw  json.RawMessage
 }
@@ -2665,47 +5165,124 @@ func (value *SandboxPolicy) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode SandboxPolicy: %w", err)
 	}
+	*value = SandboxPolicy{kind: SandboxPolicyKind(kind), raw: raw}
 	switch SandboxPolicyKind(kind) {
 	case SandboxPolicyKindDangerFullAccess:
 		if err := requireDiscriminatedUnionFields(raw, "SandboxPolicy", kind, "type"); err != nil {
 			return err
 		}
+		var variant DangerFullAccessSandboxPolicy
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode SandboxPolicy variant dangerFullAccess: %w", err)
+		}
+		value.DangerFullAccess = &variant
 	case SandboxPolicyKindExternalSandbox:
 		if err := requireDiscriminatedUnionFields(raw, "SandboxPolicy", kind, "type"); err != nil {
 			return err
 		}
+		var variant ExternalSandboxSandboxPolicy
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode SandboxPolicy variant externalSandbox: %w", err)
+		}
+		value.ExternalSandbox = &variant
 	case SandboxPolicyKindReadOnly:
 		if err := requireDiscriminatedUnionFields(raw, "SandboxPolicy", kind, "type"); err != nil {
 			return err
 		}
+		var variant ReadOnlySandboxPolicy
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode SandboxPolicy variant readOnly: %w", err)
+		}
+		value.ReadOnly = &variant
 	case SandboxPolicyKindWorkspaceWrite:
 		if err := requireDiscriminatedUnionFields(raw, "SandboxPolicy", kind, "type"); err != nil {
 			return err
 		}
+		var variant WorkspaceWriteSandboxPolicy
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode SandboxPolicy variant workspaceWrite: %w", err)
+		}
+		value.WorkspaceWrite = &variant
 	}
-	value.kind = SandboxPolicyKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value SandboxPolicy) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind SandboxPolicyKind
+	count := 0
+	if value.DangerFullAccess != nil {
+		payload = value.DangerFullAccess
+		kind = SandboxPolicyKindDangerFullAccess
+		count++
+	}
+	if value.ExternalSandbox != nil {
+		payload = value.ExternalSandbox
+		kind = SandboxPolicyKindExternalSandbox
+		count++
+	}
+	if value.ReadOnly != nil {
+		payload = value.ReadOnly
+		kind = SandboxPolicyKindReadOnly
+		count++
+	}
+	if value.WorkspaceWrite != nil {
+		payload = value.WorkspaceWrite
+		kind = SandboxPolicyKindWorkspaceWrite
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("SandboxPolicy: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value SandboxPolicy) Kind() SandboxPolicyKind { return value.kind }
+func (value SandboxPolicy) Kind() SandboxPolicyKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.DangerFullAccess != nil {
+		return SandboxPolicyKindDangerFullAccess
+	}
+	if value.ExternalSandbox != nil {
+		return SandboxPolicyKindExternalSandbox
+	}
+	if value.ReadOnly != nil {
+		return SandboxPolicyKindReadOnly
+	}
+	if value.WorkspaceWrite != nil {
+		return SandboxPolicyKindWorkspaceWrite
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value SandboxPolicy) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value SandboxPolicy) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case SandboxPolicyKindDangerFullAccess:
 		return true
 	case SandboxPolicyKindExternalSandbox:
@@ -3405,8 +5982,177 @@ const (
 	ThreadItemKindWebSearch           ThreadItemKind = "webSearch"
 )
 
-// ThreadItem preserves the complete JSON payload for a discriminated union.
+// AgentMessageThreadItem is the "agentMessage" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type AgentMessageThreadItem struct {
+	ID             string          `json:"id"`
+	MemoryCitation *MemoryCitation `json:"memoryCitation,omitempty,omitzero"`
+	Phase          *MessagePhase   `json:"phase,omitempty,omitzero"`
+	Text           string          `json:"text"`
+}
+
+// CollabAgentToolCallThreadItem is the "collabAgentToolCall" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type CollabAgentToolCallThreadItem struct {
+	AgentsStates      map[string]CollabAgentState `json:"agentsStates"`
+	ID                string                      `json:"id"`
+	Model             *string                     `json:"model,omitempty,omitzero"`
+	Prompt            *string                     `json:"prompt,omitempty,omitzero"`
+	ReasoningEffort   *ReasoningEffort            `json:"reasoningEffort,omitempty,omitzero"`
+	ReceiverThreadIDs []string                    `json:"receiverThreadIds"`
+	SenderThreadID    string                      `json:"senderThreadId"`
+	Status            CollabAgentToolCallStatus   `json:"status"`
+	Tool              CollabAgentTool             `json:"tool"`
+}
+
+// CommandExecutionThreadItem is the "commandExecution" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type CommandExecutionThreadItem struct {
+	AggregatedOutput *string                `json:"aggregatedOutput,omitempty,omitzero"`
+	Command          string                 `json:"command"`
+	CommandActions   []CommandAction        `json:"commandActions"`
+	Cwd              LegacyAppPathString    `json:"cwd"`
+	DurationMs       *int                   `json:"durationMs,omitempty,omitzero"`
+	ExitCode         *int                   `json:"exitCode,omitempty,omitzero"`
+	ID               string                 `json:"id"`
+	ProcessID        *string                `json:"processId,omitempty,omitzero"`
+	Source           CommandExecutionSource `json:"source,omitempty,omitzero"`
+	Status           CommandExecutionStatus `json:"status"`
+}
+
+// ContextCompactionThreadItem is the "contextCompaction" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type ContextCompactionThreadItem struct {
+	ID string `json:"id"`
+}
+
+// DynamicToolCallThreadItem is the "dynamicToolCall" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type DynamicToolCallThreadItem struct {
+	Arguments    json.RawMessage                    `json:"arguments"`
+	ContentItems []DynamicToolCallOutputContentItem `json:"contentItems,omitempty,omitzero"`
+	DurationMs   *int                               `json:"durationMs,omitempty,omitzero"`
+	ID           string                             `json:"id"`
+	Namespace    *string                            `json:"namespace,omitempty,omitzero"`
+	Status       DynamicToolCallStatus              `json:"status"`
+	Success      *bool                              `json:"success,omitempty,omitzero"`
+	Tool         string                             `json:"tool"`
+}
+
+// EnteredReviewModeThreadItem is the "enteredReviewMode" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type EnteredReviewModeThreadItem struct {
+	ID     string `json:"id"`
+	Review string `json:"review"`
+}
+
+// ExitedReviewModeThreadItem is the "exitedReviewMode" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type ExitedReviewModeThreadItem struct {
+	ID     string `json:"id"`
+	Review string `json:"review"`
+}
+
+// FileChangeThreadItem is the "fileChange" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type FileChangeThreadItem struct {
+	Changes []FileUpdateChange `json:"changes"`
+	ID      string             `json:"id"`
+	Status  PatchApplyStatus   `json:"status"`
+}
+
+// HookPromptThreadItem is the "hookPrompt" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type HookPromptThreadItem struct {
+	Fragments []HookPromptFragment `json:"fragments"`
+	ID        string               `json:"id"`
+}
+
+// ImageGenerationThreadItem is the "imageGeneration" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type ImageGenerationThreadItem struct {
+	ID            string           `json:"id"`
+	Result        string           `json:"result"`
+	RevisedPrompt *string          `json:"revisedPrompt,omitempty,omitzero"`
+	SavedPath     *AbsolutePathBuf `json:"savedPath,omitempty,omitzero"`
+	Status        string           `json:"status"`
+}
+
+// ImageViewThreadItem is the "imageView" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type ImageViewThreadItem struct {
+	ID   string              `json:"id"`
+	Path LegacyAppPathString `json:"path"`
+}
+
+// McpToolCallThreadItem is the "mcpToolCall" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type McpToolCallThreadItem struct {
+	AppContext        *McpToolCallAppContext `json:"appContext,omitempty,omitzero"`
+	Arguments         json.RawMessage        `json:"arguments"`
+	DurationMs        *int                   `json:"durationMs,omitempty,omitzero"`
+	Error             *McpToolCallError      `json:"error,omitempty,omitzero"`
+	ID                string                 `json:"id"`
+	McpAppResourceURI *string                `json:"mcpAppResourceUri,omitempty,omitzero"`
+	PluginID          *string                `json:"pluginId,omitempty,omitzero"`
+	Result            *McpToolCallResult     `json:"result,omitempty,omitzero"`
+	Server            string                 `json:"server"`
+	Status            McpToolCallStatus      `json:"status"`
+	Tool              string                 `json:"tool"`
+}
+
+// PlanThreadItem is the "plan" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type PlanThreadItem struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// ReasoningThreadItem is the "reasoning" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type ReasoningThreadItem struct {
+	Content []string `json:"content,omitempty,omitzero"`
+	ID      string   `json:"id"`
+	Summary []string `json:"summary,omitempty,omitzero"`
+}
+
+// SleepThreadItem is the "sleep" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type SleepThreadItem struct {
+	DurationMs int    `json:"durationMs"`
+	ID         string `json:"id"`
+}
+
+// SubAgentActivityThreadItem is the "subAgentActivity" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type SubAgentActivityThreadItem struct {
+	AgentPath     string               `json:"agentPath"`
+	AgentThreadID string               `json:"agentThreadId"`
+	ID            string               `json:"id"`
+	Kind          SubAgentActivityKind `json:"kind"`
+}
+
+// UserMessageThreadItem is the "userMessage" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type UserMessageThreadItem struct {
+	ClientID *string     `json:"clientId,omitempty,omitzero"`
+	Content  []UserInput `json:"content"`
+	ID       string      `json:"id"`
+}
+
+// WebSearchThreadItem is the "webSearch" variant of ThreadItem; the "type" discriminator is added during marshaling.
+type WebSearchThreadItem struct {
+	Action *WebSearchAction `json:"action,omitempty,omitzero"`
+	ID     string           `json:"id"`
+	Query  string           `json:"query"`
+}
+
+// ThreadItem is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ThreadItem struct {
+	AgentMessage        *AgentMessageThreadItem
+	CollabAgentToolCall *CollabAgentToolCallThreadItem
+	CommandExecution    *CommandExecutionThreadItem
+	ContextCompaction   *ContextCompactionThreadItem
+	DynamicToolCall     *DynamicToolCallThreadItem
+	EnteredReviewMode   *EnteredReviewModeThreadItem
+	ExitedReviewMode    *ExitedReviewModeThreadItem
+	FileChange          *FileChangeThreadItem
+	HookPrompt          *HookPromptThreadItem
+	ImageGeneration     *ImageGenerationThreadItem
+	ImageView           *ImageViewThreadItem
+	McpToolCall         *McpToolCallThreadItem
+	Plan                *PlanThreadItem
+	Reasoning           *ReasoningThreadItem
+	Sleep               *SleepThreadItem
+	SubAgentActivity    *SubAgentActivityThreadItem
+	UserMessage         *UserMessageThreadItem
+	WebSearch           *WebSearchThreadItem
+
 	kind ThreadItemKind
 	raw  json.RawMessage
 }
@@ -3427,101 +6173,360 @@ func (value *ThreadItem) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ThreadItem: %w", err)
 	}
+	*value = ThreadItem{kind: ThreadItemKind(kind), raw: raw}
 	switch ThreadItemKind(kind) {
 	case ThreadItemKindAgentMessage:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "text", "type"); err != nil {
 			return err
 		}
+		var variant AgentMessageThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant agentMessage: %w", err)
+		}
+		value.AgentMessage = &variant
 	case ThreadItemKindCollabAgentToolCall:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "agentsStates", "id", "receiverThreadIds", "senderThreadId", "status", "tool", "type"); err != nil {
 			return err
 		}
+		var variant CollabAgentToolCallThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant collabAgentToolCall: %w", err)
+		}
+		value.CollabAgentToolCall = &variant
 	case ThreadItemKindCommandExecution:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "command", "commandActions", "cwd", "id", "status", "type"); err != nil {
 			return err
 		}
+		var variant CommandExecutionThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant commandExecution: %w", err)
+		}
+		value.CommandExecution = &variant
 	case ThreadItemKindContextCompaction:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "type"); err != nil {
 			return err
 		}
+		var variant ContextCompactionThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant contextCompaction: %w", err)
+		}
+		value.ContextCompaction = &variant
 	case ThreadItemKindDynamicToolCall:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "arguments", "id", "status", "tool", "type"); err != nil {
 			return err
 		}
+		var variant DynamicToolCallThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant dynamicToolCall: %w", err)
+		}
+		value.DynamicToolCall = &variant
 	case ThreadItemKindEnteredReviewMode:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "review", "type"); err != nil {
 			return err
 		}
+		var variant EnteredReviewModeThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant enteredReviewMode: %w", err)
+		}
+		value.EnteredReviewMode = &variant
 	case ThreadItemKindExitedReviewMode:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "review", "type"); err != nil {
 			return err
 		}
+		var variant ExitedReviewModeThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant exitedReviewMode: %w", err)
+		}
+		value.ExitedReviewMode = &variant
 	case ThreadItemKindFileChange:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "changes", "id", "status", "type"); err != nil {
 			return err
 		}
+		var variant FileChangeThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant fileChange: %w", err)
+		}
+		value.FileChange = &variant
 	case ThreadItemKindHookPrompt:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "fragments", "id", "type"); err != nil {
 			return err
 		}
+		var variant HookPromptThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant hookPrompt: %w", err)
+		}
+		value.HookPrompt = &variant
 	case ThreadItemKindImageGeneration:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "result", "status", "type"); err != nil {
 			return err
 		}
+		var variant ImageGenerationThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant imageGeneration: %w", err)
+		}
+		value.ImageGeneration = &variant
 	case ThreadItemKindImageView:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "path", "type"); err != nil {
 			return err
 		}
+		var variant ImageViewThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant imageView: %w", err)
+		}
+		value.ImageView = &variant
 	case ThreadItemKindMcpToolCall:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "arguments", "id", "server", "status", "tool", "type"); err != nil {
 			return err
 		}
+		var variant McpToolCallThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant mcpToolCall: %w", err)
+		}
+		value.McpToolCall = &variant
 	case ThreadItemKindPlan:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "text", "type"); err != nil {
 			return err
 		}
+		var variant PlanThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant plan: %w", err)
+		}
+		value.Plan = &variant
 	case ThreadItemKindReasoning:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "type"); err != nil {
 			return err
 		}
+		var variant ReasoningThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant reasoning: %w", err)
+		}
+		value.Reasoning = &variant
 	case ThreadItemKindSleep:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "durationMs", "id", "type"); err != nil {
 			return err
 		}
+		var variant SleepThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant sleep: %w", err)
+		}
+		value.Sleep = &variant
 	case ThreadItemKindSubAgentActivity:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "agentPath", "agentThreadId", "id", "kind", "type"); err != nil {
 			return err
 		}
+		var variant SubAgentActivityThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant subAgentActivity: %w", err)
+		}
+		value.SubAgentActivity = &variant
 	case ThreadItemKindUserMessage:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "content", "id", "type"); err != nil {
 			return err
 		}
+		var variant UserMessageThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant userMessage: %w", err)
+		}
+		value.UserMessage = &variant
 	case ThreadItemKindWebSearch:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadItem", kind, "id", "query", "type"); err != nil {
 			return err
 		}
+		var variant WebSearchThreadItem
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadItem variant webSearch: %w", err)
+		}
+		value.WebSearch = &variant
 	}
-	value.kind = ThreadItemKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ThreadItem) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ThreadItemKind
+	count := 0
+	if value.AgentMessage != nil {
+		payload = value.AgentMessage
+		kind = ThreadItemKindAgentMessage
+		count++
+	}
+	if value.CollabAgentToolCall != nil {
+		payload = value.CollabAgentToolCall
+		kind = ThreadItemKindCollabAgentToolCall
+		count++
+	}
+	if value.CommandExecution != nil {
+		payload = value.CommandExecution
+		kind = ThreadItemKindCommandExecution
+		count++
+	}
+	if value.ContextCompaction != nil {
+		payload = value.ContextCompaction
+		kind = ThreadItemKindContextCompaction
+		count++
+	}
+	if value.DynamicToolCall != nil {
+		payload = value.DynamicToolCall
+		kind = ThreadItemKindDynamicToolCall
+		count++
+	}
+	if value.EnteredReviewMode != nil {
+		payload = value.EnteredReviewMode
+		kind = ThreadItemKindEnteredReviewMode
+		count++
+	}
+	if value.ExitedReviewMode != nil {
+		payload = value.ExitedReviewMode
+		kind = ThreadItemKindExitedReviewMode
+		count++
+	}
+	if value.FileChange != nil {
+		payload = value.FileChange
+		kind = ThreadItemKindFileChange
+		count++
+	}
+	if value.HookPrompt != nil {
+		payload = value.HookPrompt
+		kind = ThreadItemKindHookPrompt
+		count++
+	}
+	if value.ImageGeneration != nil {
+		payload = value.ImageGeneration
+		kind = ThreadItemKindImageGeneration
+		count++
+	}
+	if value.ImageView != nil {
+		payload = value.ImageView
+		kind = ThreadItemKindImageView
+		count++
+	}
+	if value.McpToolCall != nil {
+		payload = value.McpToolCall
+		kind = ThreadItemKindMcpToolCall
+		count++
+	}
+	if value.Plan != nil {
+		payload = value.Plan
+		kind = ThreadItemKindPlan
+		count++
+	}
+	if value.Reasoning != nil {
+		payload = value.Reasoning
+		kind = ThreadItemKindReasoning
+		count++
+	}
+	if value.Sleep != nil {
+		payload = value.Sleep
+		kind = ThreadItemKindSleep
+		count++
+	}
+	if value.SubAgentActivity != nil {
+		payload = value.SubAgentActivity
+		kind = ThreadItemKindSubAgentActivity
+		count++
+	}
+	if value.UserMessage != nil {
+		payload = value.UserMessage
+		kind = ThreadItemKindUserMessage
+		count++
+	}
+	if value.WebSearch != nil {
+		payload = value.WebSearch
+		kind = ThreadItemKindWebSearch
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ThreadItem: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ThreadItem) Kind() ThreadItemKind { return value.kind }
+func (value ThreadItem) Kind() ThreadItemKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.AgentMessage != nil {
+		return ThreadItemKindAgentMessage
+	}
+	if value.CollabAgentToolCall != nil {
+		return ThreadItemKindCollabAgentToolCall
+	}
+	if value.CommandExecution != nil {
+		return ThreadItemKindCommandExecution
+	}
+	if value.ContextCompaction != nil {
+		return ThreadItemKindContextCompaction
+	}
+	if value.DynamicToolCall != nil {
+		return ThreadItemKindDynamicToolCall
+	}
+	if value.EnteredReviewMode != nil {
+		return ThreadItemKindEnteredReviewMode
+	}
+	if value.ExitedReviewMode != nil {
+		return ThreadItemKindExitedReviewMode
+	}
+	if value.FileChange != nil {
+		return ThreadItemKindFileChange
+	}
+	if value.HookPrompt != nil {
+		return ThreadItemKindHookPrompt
+	}
+	if value.ImageGeneration != nil {
+		return ThreadItemKindImageGeneration
+	}
+	if value.ImageView != nil {
+		return ThreadItemKindImageView
+	}
+	if value.McpToolCall != nil {
+		return ThreadItemKindMcpToolCall
+	}
+	if value.Plan != nil {
+		return ThreadItemKindPlan
+	}
+	if value.Reasoning != nil {
+		return ThreadItemKindReasoning
+	}
+	if value.Sleep != nil {
+		return ThreadItemKindSleep
+	}
+	if value.SubAgentActivity != nil {
+		return ThreadItemKindSubAgentActivity
+	}
+	if value.UserMessage != nil {
+		return ThreadItemKindUserMessage
+	}
+	if value.WebSearch != nil {
+		return ThreadItemKindWebSearch
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ThreadItem) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ThreadItem) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ThreadItemKindAgentMessage:
 		return true
 	case ThreadItemKindCollabAgentToolCall:
@@ -3571,8 +6576,22 @@ const (
 	ThreadRealtimeStartTransportKindWebsocket ThreadRealtimeStartTransportKind = "websocket"
 )
 
-// ThreadRealtimeStartTransport preserves the complete JSON payload for a discriminated union.
+// WebrtcThreadRealtimeStartTransport is the "webrtc" variant of ThreadRealtimeStartTransport; the "type" discriminator is added during marshaling.
+type WebrtcThreadRealtimeStartTransport struct {
+	Sdp string `json:"sdp"`
+}
+
+// WebsocketThreadRealtimeStartTransport is the "websocket" variant of ThreadRealtimeStartTransport; the "type" discriminator is added during marshaling.
+type WebsocketThreadRealtimeStartTransport struct {
+}
+
+// ThreadRealtimeStartTransport is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ThreadRealtimeStartTransport struct {
+	Webrtc    *WebrtcThreadRealtimeStartTransport
+	Websocket *WebsocketThreadRealtimeStartTransport
+
 	kind ThreadRealtimeStartTransportKind
 	raw  json.RawMessage
 }
@@ -3593,39 +6612,90 @@ func (value *ThreadRealtimeStartTransport) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ThreadRealtimeStartTransport: %w", err)
 	}
+	*value = ThreadRealtimeStartTransport{kind: ThreadRealtimeStartTransportKind(kind), raw: raw}
 	switch ThreadRealtimeStartTransportKind(kind) {
 	case ThreadRealtimeStartTransportKindWebrtc:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadRealtimeStartTransport", kind, "sdp", "type"); err != nil {
 			return err
 		}
+		var variant WebrtcThreadRealtimeStartTransport
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadRealtimeStartTransport variant webrtc: %w", err)
+		}
+		value.Webrtc = &variant
 	case ThreadRealtimeStartTransportKindWebsocket:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadRealtimeStartTransport", kind, "type"); err != nil {
 			return err
 		}
+		var variant WebsocketThreadRealtimeStartTransport
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadRealtimeStartTransport variant websocket: %w", err)
+		}
+		value.Websocket = &variant
 	}
-	value.kind = ThreadRealtimeStartTransportKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ThreadRealtimeStartTransport) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ThreadRealtimeStartTransportKind
+	count := 0
+	if value.Webrtc != nil {
+		payload = value.Webrtc
+		kind = ThreadRealtimeStartTransportKindWebrtc
+		count++
+	}
+	if value.Websocket != nil {
+		payload = value.Websocket
+		kind = ThreadRealtimeStartTransportKindWebsocket
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ThreadRealtimeStartTransport: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ThreadRealtimeStartTransport) Kind() ThreadRealtimeStartTransportKind { return value.kind }
+func (value ThreadRealtimeStartTransport) Kind() ThreadRealtimeStartTransportKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Webrtc != nil {
+		return ThreadRealtimeStartTransportKindWebrtc
+	}
+	if value.Websocket != nil {
+		return ThreadRealtimeStartTransportKindWebsocket
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ThreadRealtimeStartTransport) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ThreadRealtimeStartTransport) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ThreadRealtimeStartTransportKindWebrtc:
 		return true
 	case ThreadRealtimeStartTransportKindWebsocket:
@@ -3645,8 +6715,32 @@ const (
 	ThreadStatusKindSystemError ThreadStatusKind = "systemError"
 )
 
-// ThreadStatus preserves the complete JSON payload for a discriminated union.
+// ActiveThreadStatus is the "active" variant of ThreadStatus; the "type" discriminator is added during marshaling.
+type ActiveThreadStatus struct {
+	ActiveFlags []ThreadActiveFlag `json:"activeFlags"`
+}
+
+// IdleThreadStatus is the "idle" variant of ThreadStatus; the "type" discriminator is added during marshaling.
+type IdleThreadStatus struct {
+}
+
+// NotLoadedThreadStatus is the "notLoaded" variant of ThreadStatus; the "type" discriminator is added during marshaling.
+type NotLoadedThreadStatus struct {
+}
+
+// SystemErrorThreadStatus is the "systemError" variant of ThreadStatus; the "type" discriminator is added during marshaling.
+type SystemErrorThreadStatus struct {
+}
+
+// ThreadStatus is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type ThreadStatus struct {
+	Active      *ActiveThreadStatus
+	Idle        *IdleThreadStatus
+	NotLoaded   *NotLoadedThreadStatus
+	SystemError *SystemErrorThreadStatus
+
 	kind ThreadStatusKind
 	raw  json.RawMessage
 }
@@ -3667,47 +6761,124 @@ func (value *ThreadStatus) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode ThreadStatus: %w", err)
 	}
+	*value = ThreadStatus{kind: ThreadStatusKind(kind), raw: raw}
 	switch ThreadStatusKind(kind) {
 	case ThreadStatusKindActive:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadStatus", kind, "activeFlags", "type"); err != nil {
 			return err
 		}
+		var variant ActiveThreadStatus
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadStatus variant active: %w", err)
+		}
+		value.Active = &variant
 	case ThreadStatusKindIdle:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadStatus", kind, "type"); err != nil {
 			return err
 		}
+		var variant IdleThreadStatus
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadStatus variant idle: %w", err)
+		}
+		value.Idle = &variant
 	case ThreadStatusKindNotLoaded:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadStatus", kind, "type"); err != nil {
 			return err
 		}
+		var variant NotLoadedThreadStatus
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadStatus variant notLoaded: %w", err)
+		}
+		value.NotLoaded = &variant
 	case ThreadStatusKindSystemError:
 		if err := requireDiscriminatedUnionFields(raw, "ThreadStatus", kind, "type"); err != nil {
 			return err
 		}
+		var variant SystemErrorThreadStatus
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode ThreadStatus variant systemError: %w", err)
+		}
+		value.SystemError = &variant
 	}
-	value.kind = ThreadStatusKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value ThreadStatus) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind ThreadStatusKind
+	count := 0
+	if value.Active != nil {
+		payload = value.Active
+		kind = ThreadStatusKindActive
+		count++
+	}
+	if value.Idle != nil {
+		payload = value.Idle
+		kind = ThreadStatusKindIdle
+		count++
+	}
+	if value.NotLoaded != nil {
+		payload = value.NotLoaded
+		kind = ThreadStatusKindNotLoaded
+		count++
+	}
+	if value.SystemError != nil {
+		payload = value.SystemError
+		kind = ThreadStatusKindSystemError
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("ThreadStatus: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value ThreadStatus) Kind() ThreadStatusKind { return value.kind }
+func (value ThreadStatus) Kind() ThreadStatusKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Active != nil {
+		return ThreadStatusKindActive
+	}
+	if value.Idle != nil {
+		return ThreadStatusKindIdle
+	}
+	if value.NotLoaded != nil {
+		return ThreadStatusKindNotLoaded
+	}
+	if value.SystemError != nil {
+		return ThreadStatusKindSystemError
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value ThreadStatus) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value ThreadStatus) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case ThreadStatusKindActive:
 		return true
 	case ThreadStatusKindIdle:
@@ -3732,8 +6903,46 @@ const (
 	UserInputKindText       UserInputKind = "text"
 )
 
-// UserInput preserves the complete JSON payload for a discriminated union.
+// ImageUserInput is the "image" variant of UserInput; the "type" discriminator is added during marshaling.
+type ImageUserInput struct {
+	Detail *ImageDetail `json:"detail,omitempty,omitzero"`
+	URL    string       `json:"url"`
+}
+
+// LocalImageUserInput is the "localImage" variant of UserInput; the "type" discriminator is added during marshaling.
+type LocalImageUserInput struct {
+	Detail *ImageDetail `json:"detail,omitempty,omitzero"`
+	Path   string       `json:"path"`
+}
+
+// MentionUserInput is the "mention" variant of UserInput; the "type" discriminator is added during marshaling.
+type MentionUserInput struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// SkillUserInput is the "skill" variant of UserInput; the "type" discriminator is added during marshaling.
+type SkillUserInput struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// TextUserInput is the "text" variant of UserInput; the "type" discriminator is added during marshaling.
+type TextUserInput struct {
+	Text         string        `json:"text"`
+	TextElements []TextElement `json:"text_elements,omitempty,omitzero"`
+}
+
+// UserInput is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type UserInput struct {
+	Image      *ImageUserInput
+	LocalImage *LocalImageUserInput
+	Mention    *MentionUserInput
+	Skill      *SkillUserInput
+	Text       *TextUserInput
+
 	kind UserInputKind
 	raw  json.RawMessage
 }
@@ -3754,49 +6963,139 @@ func (value *UserInput) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode UserInput: %w", err)
 	}
+	*value = UserInput{kind: UserInputKind(kind), raw: raw}
 	switch UserInputKind(kind) {
 	case UserInputKindImage:
 		if err := requireDiscriminatedUnionFields(raw, "UserInput", kind, "type", "url"); err != nil {
 			return err
 		}
+		var variant ImageUserInput
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode UserInput variant image: %w", err)
+		}
+		value.Image = &variant
 	case UserInputKindLocalImage:
 		if err := requireDiscriminatedUnionFields(raw, "UserInput", kind, "path", "type"); err != nil {
 			return err
 		}
+		var variant LocalImageUserInput
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode UserInput variant localImage: %w", err)
+		}
+		value.LocalImage = &variant
 	case UserInputKindMention:
 		if err := requireDiscriminatedUnionFields(raw, "UserInput", kind, "name", "path", "type"); err != nil {
 			return err
 		}
+		var variant MentionUserInput
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode UserInput variant mention: %w", err)
+		}
+		value.Mention = &variant
 	case UserInputKindSkill:
 		if err := requireDiscriminatedUnionFields(raw, "UserInput", kind, "name", "path", "type"); err != nil {
 			return err
 		}
+		var variant SkillUserInput
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode UserInput variant skill: %w", err)
+		}
+		value.Skill = &variant
 	case UserInputKindText:
 		if err := requireDiscriminatedUnionFields(raw, "UserInput", kind, "text", "type"); err != nil {
 			return err
 		}
+		var variant TextUserInput
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode UserInput variant text: %w", err)
+		}
+		value.Text = &variant
 	}
-	value.kind = UserInputKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value UserInput) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind UserInputKind
+	count := 0
+	if value.Image != nil {
+		payload = value.Image
+		kind = UserInputKindImage
+		count++
+	}
+	if value.LocalImage != nil {
+		payload = value.LocalImage
+		kind = UserInputKindLocalImage
+		count++
+	}
+	if value.Mention != nil {
+		payload = value.Mention
+		kind = UserInputKindMention
+		count++
+	}
+	if value.Skill != nil {
+		payload = value.Skill
+		kind = UserInputKindSkill
+		count++
+	}
+	if value.Text != nil {
+		payload = value.Text
+		kind = UserInputKindText
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("UserInput: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value UserInput) Kind() UserInputKind { return value.kind }
+func (value UserInput) Kind() UserInputKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.Image != nil {
+		return UserInputKindImage
+	}
+	if value.LocalImage != nil {
+		return UserInputKindLocalImage
+	}
+	if value.Mention != nil {
+		return UserInputKindMention
+	}
+	if value.Skill != nil {
+		return UserInputKindSkill
+	}
+	if value.Text != nil {
+		return UserInputKindText
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value UserInput) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value UserInput) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case UserInputKindImage:
 		return true
 	case UserInputKindLocalImage:
@@ -3822,8 +7121,36 @@ const (
 	WebSearchActionKindSearch     WebSearchActionKind = "search"
 )
 
-// WebSearchAction preserves the complete JSON payload for a discriminated union.
+// FindInPageWebSearchAction is the "findInPage" variant of WebSearchAction; the "type" discriminator is added during marshaling.
+type FindInPageWebSearchAction struct {
+	Pattern *string `json:"pattern,omitempty,omitzero"`
+	URL     *string `json:"url,omitempty,omitzero"`
+}
+
+// OpenPageWebSearchAction is the "openPage" variant of WebSearchAction; the "type" discriminator is added during marshaling.
+type OpenPageWebSearchAction struct {
+	URL *string `json:"url,omitempty,omitzero"`
+}
+
+// OtherWebSearchAction is the "other" variant of WebSearchAction; the "type" discriminator is added during marshaling.
+type OtherWebSearchAction struct {
+}
+
+// SearchWebSearchAction is the "search" variant of WebSearchAction; the "type" discriminator is added during marshaling.
+type SearchWebSearchAction struct {
+	Queries []string `json:"queries,omitempty,omitzero"`
+	Query   *string  `json:"query,omitempty,omitzero"`
+}
+
+// WebSearchAction is a discriminated union. Construct it with exactly one variant
+// field set. Unmarshaled values also retain the raw payload and tolerate
+// unknown "type" values (see Kind and IsKnown).
 type WebSearchAction struct {
+	FindInPage *FindInPageWebSearchAction
+	OpenPage   *OpenPageWebSearchAction
+	Other      *OtherWebSearchAction
+	Search     *SearchWebSearchAction
+
 	kind WebSearchActionKind
 	raw  json.RawMessage
 }
@@ -3844,47 +7171,124 @@ func (value *WebSearchAction) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("decode WebSearchAction: %w", err)
 	}
+	*value = WebSearchAction{kind: WebSearchActionKind(kind), raw: raw}
 	switch WebSearchActionKind(kind) {
 	case WebSearchActionKindFindInPage:
 		if err := requireDiscriminatedUnionFields(raw, "WebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant FindInPageWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode WebSearchAction variant findInPage: %w", err)
+		}
+		value.FindInPage = &variant
 	case WebSearchActionKindOpenPage:
 		if err := requireDiscriminatedUnionFields(raw, "WebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant OpenPageWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode WebSearchAction variant openPage: %w", err)
+		}
+		value.OpenPage = &variant
 	case WebSearchActionKindOther:
 		if err := requireDiscriminatedUnionFields(raw, "WebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant OtherWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode WebSearchAction variant other: %w", err)
+		}
+		value.Other = &variant
 	case WebSearchActionKindSearch:
 		if err := requireDiscriminatedUnionFields(raw, "WebSearchAction", kind, "type"); err != nil {
 			return err
 		}
+		var variant SearchWebSearchAction
+		if err := json.Unmarshal(raw, &variant); err != nil {
+			return fmt.Errorf("decode WebSearchAction variant search: %w", err)
+		}
+		value.Search = &variant
 	}
-	value.kind = WebSearchActionKind(kind)
-	value.raw = raw
 	return nil
 }
 
 func (value WebSearchAction) MarshalJSON() ([]byte, error) {
-	if len(value.raw) == 0 {
+	if len(value.raw) > 0 {
+		return append([]byte(nil), value.raw...), nil
+	}
+	var payload any
+	var kind WebSearchActionKind
+	count := 0
+	if value.FindInPage != nil {
+		payload = value.FindInPage
+		kind = WebSearchActionKindFindInPage
+		count++
+	}
+	if value.OpenPage != nil {
+		payload = value.OpenPage
+		kind = WebSearchActionKindOpenPage
+		count++
+	}
+	if value.Other != nil {
+		payload = value.Other
+		kind = WebSearchActionKindOther
+		count++
+	}
+	if value.Search != nil {
+		payload = value.Search
+		kind = WebSearchActionKindSearch
+		count++
+	}
+	if count == 0 {
 		return []byte("null"), nil
 	}
-	return append([]byte(nil), value.raw...), nil
+	if count > 1 {
+		return nil, fmt.Errorf("WebSearchAction: %d variant fields set, want exactly one", count)
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	if object == nil {
+		object = map[string]any{}
+	}
+	object["type"] = string(kind)
+	return json.Marshal(object)
 }
 
 // Kind returns the payload discriminator, including unknown future values.
-func (value WebSearchAction) Kind() WebSearchActionKind { return value.kind }
+func (value WebSearchAction) Kind() WebSearchActionKind {
+	if value.kind != "" {
+		return value.kind
+	}
+	if value.FindInPage != nil {
+		return WebSearchActionKindFindInPage
+	}
+	if value.OpenPage != nil {
+		return WebSearchActionKindOpenPage
+	}
+	if value.Other != nil {
+		return WebSearchActionKindOther
+	}
+	if value.Search != nil {
+		return WebSearchActionKindSearch
+	}
+	return ""
+}
 
-// RawJSON returns a copy of the complete union payload.
+// RawJSON returns a copy of the unmarshaled union payload, if any.
 func (value WebSearchAction) RawJSON() json.RawMessage {
 	return append(json.RawMessage(nil), value.raw...)
 }
 
 // IsKnown reports whether the discriminator was present in the generation schema.
 func (value WebSearchAction) IsKnown() bool {
-	switch value.kind {
+	switch value.Kind() {
 	case WebSearchActionKindFindInPage:
 		return true
 	case WebSearchActionKindOpenPage:
@@ -3897,3 +7301,169 @@ func (value WebSearchAction) IsKnown() bool {
 		return false
 	}
 }
+
+// Supplemental definitions referenced by union variants. They are
+// defined only in schema files whose roots are unions, which the
+// struct generator does not process.
+
+// CollabAgentState mirrors the schema definition of the same name.
+type CollabAgentState struct {
+	Message *string           `json:"message,omitempty,omitzero"`
+	Status  CollabAgentStatus `json:"status"`
+}
+
+// CollabAgentStatus enumerates the schema's CollabAgentStatus values.
+type CollabAgentStatus string
+
+const (
+	CollabAgentStatusPendingInit CollabAgentStatus = "pendingInit"
+	CollabAgentStatusRunning     CollabAgentStatus = "running"
+	CollabAgentStatusInterrupted CollabAgentStatus = "interrupted"
+	CollabAgentStatusCompleted   CollabAgentStatus = "completed"
+	CollabAgentStatusErrored     CollabAgentStatus = "errored"
+	CollabAgentStatusShutdown    CollabAgentStatus = "shutdown"
+	CollabAgentStatusNotFound    CollabAgentStatus = "notFound"
+)
+
+// CollabAgentTool enumerates the schema's CollabAgentTool values.
+type CollabAgentTool string
+
+const (
+	CollabAgentToolSpawnAgent  CollabAgentTool = "spawnAgent"
+	CollabAgentToolSendInput   CollabAgentTool = "sendInput"
+	CollabAgentToolResumeAgent CollabAgentTool = "resumeAgent"
+	CollabAgentToolWait        CollabAgentTool = "wait"
+	CollabAgentToolCloseAgent  CollabAgentTool = "closeAgent"
+)
+
+// CollabAgentToolCallStatus enumerates the schema's CollabAgentToolCallStatus values.
+type CollabAgentToolCallStatus string
+
+const (
+	CollabAgentToolCallStatusInProgress CollabAgentToolCallStatus = "inProgress"
+	CollabAgentToolCallStatusCompleted  CollabAgentToolCallStatus = "completed"
+	CollabAgentToolCallStatusFailed     CollabAgentToolCallStatus = "failed"
+)
+
+// CommandExecutionSource enumerates the schema's CommandExecutionSource values.
+type CommandExecutionSource string
+
+const (
+	CommandExecutionSourceAgent                  CommandExecutionSource = "agent"
+	CommandExecutionSourceUserShell              CommandExecutionSource = "userShell"
+	CommandExecutionSourceUnifiedExecStartup     CommandExecutionSource = "unifiedExecStartup"
+	CommandExecutionSourceUnifiedExecInteraction CommandExecutionSource = "unifiedExecInteraction"
+)
+
+// CommandExecutionStatus enumerates the schema's CommandExecutionStatus values.
+type CommandExecutionStatus string
+
+const (
+	CommandExecutionStatusInProgress CommandExecutionStatus = "inProgress"
+	CommandExecutionStatusCompleted  CommandExecutionStatus = "completed"
+	CommandExecutionStatusFailed     CommandExecutionStatus = "failed"
+	CommandExecutionStatusDeclined   CommandExecutionStatus = "declined"
+)
+
+// DynamicToolCallStatus enumerates the schema's DynamicToolCallStatus values.
+type DynamicToolCallStatus string
+
+const (
+	DynamicToolCallStatusInProgress DynamicToolCallStatus = "inProgress"
+	DynamicToolCallStatusCompleted  DynamicToolCallStatus = "completed"
+	DynamicToolCallStatusFailed     DynamicToolCallStatus = "failed"
+)
+
+// GuardianCommandSource enumerates the schema's GuardianCommandSource values.
+type GuardianCommandSource string
+
+const (
+	GuardianCommandSourceShell       GuardianCommandSource = "shell"
+	GuardianCommandSourceUnifiedExec GuardianCommandSource = "unifiedExec"
+)
+
+// HookPromptFragment mirrors the schema definition of the same name.
+type HookPromptFragment struct {
+	HookRunID string `json:"hookRunId"`
+	Text      string `json:"text"`
+}
+
+// McpToolCallAppContext mirrors the schema definition of the same name.
+type McpToolCallAppContext struct {
+	ActionName  *string `json:"actionName,omitempty,omitzero"`
+	AppName     *string `json:"appName,omitempty,omitzero"`
+	ConnectorID string  `json:"connectorId"`
+	LinkID      *string `json:"linkId,omitempty,omitzero"`
+	ResourceURI *string `json:"resourceUri,omitempty,omitzero"`
+	TemplateID  *string `json:"templateId,omitempty,omitzero"`
+}
+
+// McpToolCallError mirrors the schema definition of the same name.
+type McpToolCallError struct {
+	Message string `json:"message"`
+}
+
+// McpToolCallResult mirrors the schema definition of the same name.
+type McpToolCallResult struct {
+	Meta              json.RawMessage   `json:"_meta,omitempty,omitzero"`
+	Content           []json.RawMessage `json:"content"`
+	StructuredContent json.RawMessage   `json:"structuredContent,omitempty,omitzero"`
+}
+
+// McpToolCallStatus enumerates the schema's McpToolCallStatus values.
+type McpToolCallStatus string
+
+const (
+	McpToolCallStatusInProgress McpToolCallStatus = "inProgress"
+	McpToolCallStatusCompleted  McpToolCallStatus = "completed"
+	McpToolCallStatusFailed     McpToolCallStatus = "failed"
+)
+
+// MemoryCitation mirrors the schema definition of the same name.
+type MemoryCitation struct {
+	Entries   []MemoryCitationEntry `json:"entries"`
+	ThreadIDs []string              `json:"threadIds"`
+}
+
+// MemoryCitationEntry mirrors the schema definition of the same name.
+type MemoryCitationEntry struct {
+	LineEnd   int    `json:"lineEnd"`
+	LineStart int    `json:"lineStart"`
+	Note      string `json:"note"`
+	Path      string `json:"path"`
+}
+
+// NetworkApprovalProtocol enumerates the schema's NetworkApprovalProtocol values.
+type NetworkApprovalProtocol string
+
+const (
+	NetworkApprovalProtocolHttp      NetworkApprovalProtocol = "http"
+	NetworkApprovalProtocolHttps     NetworkApprovalProtocol = "https"
+	NetworkApprovalProtocolSocks5Tcp NetworkApprovalProtocol = "socks5Tcp"
+	NetworkApprovalProtocolSocks5Udp NetworkApprovalProtocol = "socks5Udp"
+)
+
+// PatchApplyStatus enumerates the schema's PatchApplyStatus values.
+type PatchApplyStatus string
+
+const (
+	PatchApplyStatusInProgress PatchApplyStatus = "inProgress"
+	PatchApplyStatusCompleted  PatchApplyStatus = "completed"
+	PatchApplyStatusFailed     PatchApplyStatus = "failed"
+	PatchApplyStatusDeclined   PatchApplyStatus = "declined"
+)
+
+// RequestPermissionProfile mirrors the schema definition of the same name.
+type RequestPermissionProfile struct {
+	FileSystem *AdditionalFileSystemPermissions `json:"fileSystem,omitempty,omitzero"`
+	Network    *AdditionalNetworkPermissions    `json:"network,omitempty,omitzero"`
+}
+
+// SubAgentActivityKind enumerates the schema's SubAgentActivityKind values.
+type SubAgentActivityKind string
+
+const (
+	SubAgentActivityKindStarted     SubAgentActivityKind = "started"
+	SubAgentActivityKindInteracted  SubAgentActivityKind = "interacted"
+	SubAgentActivityKindInterrupted SubAgentActivityKind = "interrupted"
+)

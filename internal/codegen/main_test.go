@@ -426,7 +426,7 @@ func TestRenderSupportedUnionTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collectDiscriminatedUnions error: %v", err)
 	}
-	source := renderDiscriminatedUnionTypes(unions, testCodexCommit)
+	source := renderDiscriminatedUnionTypes(unions, nil, testCodexCommit)
 	formatted, err := format.Source(source)
 	if err != nil {
 		t.Fatalf("rendered union source is invalid Go: %v\n%s", err, source)
