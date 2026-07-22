@@ -217,7 +217,7 @@ func TestThreadForkOptionsToParams(t *testing.T) {
 		LastTurnID:            "turn_123",
 		Cwd:                   "/tmp/project",
 		ApprovalPolicy:        "never",
-		Sandbox:               map[string]any{"type": "readOnly"},
+		Sandbox:               SandboxModeReadOnly,
 		Config:                map[string]any{"foo": "bar"},
 		BaseInstructions:      "base",
 		DeveloperInstructions: "dev",
@@ -235,7 +235,8 @@ func TestThreadForkOptionsToParams(t *testing.T) {
 	assertEqual(t, "lastTurnId", params.LastTurnID, stringPtr("turn_123"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
 	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
-	assertRawEqual(t, "sandbox", params.Sandbox, MustJSON(map[string]any{"type": "readOnly"}))
+	readOnly := protocol.SandboxModeReadOnly
+	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
 		t.Fatalf("expected config")
 	}

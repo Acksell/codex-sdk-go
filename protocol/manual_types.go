@@ -27,7 +27,7 @@ type ThreadStartParams struct {
 	ServiceTier           *string         `json:"serviceTier,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
 	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
-	Sandbox               json.RawMessage `json:"sandbox,omitempty"`
+	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	ServiceName           *string         `json:"serviceName,omitempty"`
 	BaseInstructions      *string         `json:"baseInstructions,omitempty"`
@@ -44,7 +44,7 @@ type ThreadResumeParams struct {
 	ServiceTier           *string         `json:"serviceTier,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
 	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
-	Sandbox               json.RawMessage `json:"sandbox,omitempty"`
+	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	BaseInstructions      *string         `json:"baseInstructions,omitempty"`
 	DeveloperInstructions *string         `json:"developerInstructions,omitempty"`
@@ -61,7 +61,7 @@ type ThreadForkParams struct {
 	LastTurnID            *string         `json:"lastTurnId,omitempty"`
 	Cwd                   *string         `json:"cwd,omitempty"`
 	ApprovalPolicy        json.RawMessage `json:"approvalPolicy,omitempty"`
-	Sandbox               json.RawMessage `json:"sandbox,omitempty"`
+	Sandbox               *SandboxMode    `json:"sandbox,omitempty"`
 	Config                *map[string]any `json:"config,omitempty"`
 	BaseInstructions      *string         `json:"baseInstructions,omitempty"`
 	DeveloperInstructions *string         `json:"developerInstructions,omitempty"`
@@ -82,9 +82,11 @@ type TurnStartParams struct {
 	SandboxPolicy       json.RawMessage            `json:"sandboxPolicy,omitempty"`
 	Model               *string                    `json:"model,omitempty"`
 	ServiceTier         *string                    `json:"serviceTier,omitempty"`
-	Effort              json.RawMessage            `json:"effort,omitempty"`
-	Summary             json.RawMessage            `json:"summary,omitempty"`
-	OutputSchema        json.RawMessage            `json:"outputSchema,omitempty"`
+	Effort              *ReasoningEffort           `json:"effort,omitempty"`
+	// TODO: type as *ReasoningSummary once the generated interface{} fallback
+	// is overridden via manualProtocolTypes (needs a full-pipeline regen).
+	Summary      json.RawMessage `json:"summary,omitempty"`
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
 }
 
 // TurnSteerParamsInputElem is retained for source compatibility.

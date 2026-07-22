@@ -315,10 +315,10 @@ func buildTurnParams(threadID string, inputs []Input, opts *TurnOptions) (protoc
 	if opts.ServiceTier != "" {
 		params.ServiceTier = stringPtr(opts.ServiceTier)
 	}
-	if raw, err := normalizeJSONValue("effort", opts.Effort); err != nil {
+	if effort, err := typedParam[protocol.ReasoningEffort]("effort", opts.Effort); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.Effort = raw
+	} else if effort != nil {
+		params.Effort = effort
 	}
 	if raw, err := normalizeJSONValue("summary", opts.Summary); err != nil {
 		return params, err

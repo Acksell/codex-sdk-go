@@ -27,7 +27,7 @@ func TestThreadStartOptionsToParams(t *testing.T) {
 		ServiceTier:           "priority",
 		Cwd:                   "/tmp/project",
 		ApprovalPolicy:        "never",
-		SandboxPolicy:         map[string]any{"type": "readOnly"},
+		SandboxPolicy:         SandboxModeReadOnly,
 		Config:                map[string]any{"foo": "bar"},
 		ServiceName:           "codex-sdk-go",
 		BaseInstructions:      "base",
@@ -45,7 +45,8 @@ func TestThreadStartOptionsToParams(t *testing.T) {
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
 	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
-	assertRawEqual(t, "sandbox", params.Sandbox, MustJSON(map[string]any{"type": "readOnly"}))
+	readOnly := protocol.SandboxModeReadOnly
+	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
 		t.Fatalf("expected config")
 	}
@@ -71,7 +72,7 @@ func TestThreadResumeOptionsToParams(t *testing.T) {
 		ServiceTier:           "priority",
 		Cwd:                   "/tmp/project",
 		ApprovalPolicy:        "never",
-		Sandbox:               map[string]any{"type": "readOnly"},
+		Sandbox:               SandboxModeReadOnly,
 		Config:                map[string]any{"foo": "bar"},
 		BaseInstructions:      "base",
 		DeveloperInstructions: "dev",
@@ -88,7 +89,8 @@ func TestThreadResumeOptionsToParams(t *testing.T) {
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
 	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
-	assertRawEqual(t, "sandbox", params.Sandbox, MustJSON(map[string]any{"type": "readOnly"}))
+	readOnly := protocol.SandboxModeReadOnly
+	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
 		t.Fatalf("expected config")
 	}
@@ -150,7 +152,8 @@ func TestBuildTurnParams(t *testing.T) {
 	assertRawEqual(t, "sandboxPolicy", params.SandboxPolicy, MustJSON(map[string]any{"type": "readOnly"}))
 	assertEqual(t, "model", params.Model, stringPtr("gpt-test"))
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
-	assertRawEqual(t, "effort", params.Effort, MustJSON("medium"))
+	medium := protocol.ReasoningEffort("medium")
+	assertEqual(t, "effort", params.Effort, &medium)
 	assertRawEqual(t, "summary", params.Summary, MustJSON("short"))
 	assertRawEqual(t, "outputSchema", params.OutputSchema, MustJSON(map[string]any{"type": "object"}))
 }
