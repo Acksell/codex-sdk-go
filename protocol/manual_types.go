@@ -83,7 +83,7 @@ type TurnStartParams struct {
 	ClientUserMessageID *string                    `json:"clientUserMessageId,omitempty"`
 	Cwd                 *string                    `json:"cwd,omitempty"`
 	ApprovalPolicy      *AskForApproval            `json:"approvalPolicy,omitempty"`
-	SandboxPolicy       json.RawMessage            `json:"sandboxPolicy,omitempty"`
+	SandboxPolicy       *SandboxPolicy             `json:"sandboxPolicy,omitempty"`
 	Model               *string                    `json:"model,omitempty"`
 	ServiceTier         *string                    `json:"serviceTier,omitempty"`
 	Effort              *ReasoningEffort           `json:"effort,omitempty"`

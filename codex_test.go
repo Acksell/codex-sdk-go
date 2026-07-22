@@ -152,7 +152,9 @@ func TestBuildTurnParams(t *testing.T) {
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp"))
 	never := protocol.AskForApproval{Preset: protocol.AskForApprovalNever}
 	assertEqual(t, "approvalPolicy", params.ApprovalPolicy, &never)
-	assertRawEqual(t, "sandboxPolicy", params.SandboxPolicy, MustJSON(map[string]any{"type": "readOnly"}))
+	if params.SandboxPolicy == nil || params.SandboxPolicy.ReadOnly == nil || params.SandboxPolicy.Kind() != protocol.SandboxPolicyKindReadOnly {
+		t.Fatalf("sandboxPolicy = %+v", params.SandboxPolicy)
+	}
 	assertEqual(t, "model", params.Model, stringPtr("gpt-test"))
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	medium := protocol.ReasoningEffort("medium")
