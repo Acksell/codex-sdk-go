@@ -192,7 +192,23 @@ func generateProtocolTypes(schemaDir, repoRoot, codexCommit, codexVersion string
 		return err
 	}
 
-	unionSource := renderDiscriminatedUnionTypes(unions, codexCommit)
+	defs, err := collectDefinitions(schemaDir)
+	if err != nil {
+		return err
+	}
+	supplementExisting := make(map[string]struct{}, len(generated)+len(fallbacks))
+	for name := range generated {
+		supplementExisting[name] = struct{}{}
+	}
+	for _, name := range fallbacks {
+		supplementExisting[name] = struct{}{}
+	}
+	supplements, err := supplementalUnionTypes(unions, defs, supplementExisting)
+	if err != nil {
+		return err
+	}
+
+	unionSource := renderDiscriminatedUnionTypes(unions, supplements, codexCommit)
 	unionPath := filepath.Join(outDir, "unions_gen.go")
 	if len(unionSource) == 0 {
 		_ = os.Remove(unionPath)
@@ -263,6 +279,7 @@ var opaqueDiscriminatedUnionAllowlist = map[string]struct{}{
 
 type discriminatedUnionSchema struct {
 	OneOf []struct {
+		Title      string                     `json:"title"`
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
 	} `json:"oneOf"`
@@ -273,6 +290,24 @@ type discriminatedUnion struct {
 	Discriminator string
 	Kinds         []string
 	Required      map[string][]string
+	// Variants holds per-variant struct definitions, populated for payload
+	// unions (every union not discriminated by the JSON-RPC "method" member).
+	Variants []unionVariant
+}
+
+// unionVariant is one expanded variant of a discriminated union.
+type unionVariant struct {
+	Kind     string // discriminator value, e.g. "workspaceWrite"
+	TypeName string // generated struct name, e.g. "WorkspaceWriteSandboxPolicy"
+	Fields   []unionVariantField
+}
+
+// unionVariantField is one non-discriminator property of a variant.
+type unionVariantField struct {
+	GoName   string
+	JSONName string
+	GoType   string
+	Required bool
 }
 
 func collectDiscriminatedUnions(schemaDir string, requireCore bool) (map[string]discriminatedUnion, error) {
@@ -386,6 +421,14 @@ func parseDiscriminatedUnion(name string, data []byte) (discriminatedUnion, bool
 		}
 		seen[kind] = struct{}{}
 	}
+	// Payload unions expand into full sum types (one exported struct per
+	// variant plus typed pointer fields on the union). Envelope unions —
+	// JSON-RPC method-discriminated: ClientRequest, ServerRequest,
+	// ServerNotification — keep the opaque kind+raw wrapper: `method` is the
+	// JSON-RPC routing member, and the rpc layer already owns that surface
+	// (typed request wrappers, ServerRequestHandler, notificationParsers).
+	expand := discriminator != "method"
+	var variants []unionVariant
 	for _, variant := range schema.OneOf {
 		var discriminatorProperty struct {
 			Enum []string `json:"enum"`
@@ -395,13 +438,410 @@ func parseDiscriminatedUnion(name string, data []byte) (discriminatedUnion, bool
 		}
 		fields := append([]string(nil), variant.Required...)
 		sort.Strings(fields)
-		required[discriminatorProperty.Enum[0]] = fields
+		kind := discriminatorProperty.Enum[0]
+		required[kind] = fields
+		if expand {
+			built, variantErr := buildUnionVariant(name, discriminator, kind, variant.Title, variant.Properties, variant.Required)
+			if variantErr != nil {
+				return discriminatedUnion{}, false, variantErr
+			}
+			variants = append(variants, built)
+		}
 	}
 	sort.Strings(kinds)
-	return discriminatedUnion{Name: name, Discriminator: discriminator, Kinds: kinds, Required: required}, true, nil
+	sort.Slice(variants, func(i, j int) bool { return variants[i].Kind < variants[j].Kind })
+	return discriminatedUnion{Name: name, Discriminator: discriminator, Kinds: kinds, Required: required, Variants: variants}, true, nil
 }
 
-func renderDiscriminatedUnionTypes(unions map[string]discriminatedUnion, codexCommit string) []byte {
+// buildUnionVariant assembles the generated struct definition for one variant
+// of an expanded union. The variant's schema title names the struct
+// (falling back to <Kind><Union>); the discriminator property is omitted —
+// it is injected/consumed by the union's marshaling instead.
+func buildUnionVariant(union, discriminator, kind, title string, properties map[string]json.RawMessage, required []string) (unionVariant, error) {
+	// Schema titles name the variant structs when they are usable Go
+	// identifiers; some carry Rust path syntax ("ApiKeyv2::LoginAccountParams")
+	// and fall back to <Kind><Union>.
+	typeName := title
+	if !isExportedGoIdentifier(typeName) {
+		typeName = methodBaseName(kind) + union
+	}
+	requiredSet := make(map[string]struct{}, len(required))
+	for _, field := range required {
+		requiredSet[field] = struct{}{}
+	}
+	names := make([]string, 0, len(properties))
+	for propertyName := range properties {
+		if propertyName == discriminator {
+			continue
+		}
+		names = append(names, propertyName)
+	}
+	sort.Strings(names)
+	fields := make([]unionVariantField, 0, len(names))
+	for _, propertyName := range names {
+		goType, err := variantFieldGoType(union, kind, propertyName, properties[propertyName])
+		if err != nil {
+			return unionVariant{}, err
+		}
+		_, isRequired := requiredSet[propertyName]
+		fields = append(fields, unionVariantField{
+			GoName:   exportedFieldName(propertyName),
+			JSONName: propertyName,
+			GoType:   goType,
+			Required: isRequired,
+		})
+	}
+	return unionVariant{Kind: kind, TypeName: typeName, Fields: fields}, nil
+}
+
+// collectDefinitions indexes every definition schema across the export by
+// name. Files repeat shared definitions verbatim, so first occurrence wins.
+func collectDefinitions(schemaDir string) (map[string]json.RawMessage, error) {
+	files, err := findSchemaFiles(schemaDir)
+	if err != nil {
+		return nil, err
+	}
+	defs := make(map[string]json.RawMessage)
+	for _, file := range files {
+		data, readErr := os.ReadFile(file)
+		if readErr != nil {
+			return nil, readErr
+		}
+		var doc struct {
+			Definitions map[string]json.RawMessage `json:"definitions"`
+		}
+		if json.Unmarshal(data, &doc) != nil {
+			continue
+		}
+		for name, raw := range doc.Definitions {
+			if _, ok := defs[name]; !ok {
+				defs[name] = raw
+			}
+		}
+	}
+	return defs, nil
+}
+
+// refIdentifiers extracts the named type an emitted Go type refers to, if
+// any, unwrapping slices, maps, and pointers.
+func refIdentifiers(goType string) []string {
+	t := goType
+	for {
+		switch {
+		case strings.HasPrefix(t, "[]"):
+			t = t[len("[]"):]
+		case strings.HasPrefix(t, "*"):
+			t = t[len("*"):]
+		case strings.HasPrefix(t, "map[string]"):
+			t = t[len("map[string]"):]
+		default:
+			switch t {
+			case "string", "bool", "int", "float64", "json.RawMessage", "any":
+				return nil
+			}
+			return []string{t}
+		}
+	}
+}
+
+// supplementalUnionTypes renders definitions that union variants reference
+// but no other generator emits — they are defined only in files whose roots
+// are unions, which the struct generator skips wholesale. The closure is
+// transitive and fails loudly on definitions the mappers cannot express.
+func supplementalUnionTypes(unions map[string]discriminatedUnion, defs map[string]json.RawMessage, existing map[string]struct{}) (map[string]string, error) {
+	rendered := make(map[string]string)
+	var pending []string
+	queued := make(map[string]struct{})
+	enqueue := func(goType string) {
+		for _, id := range refIdentifiers(goType) {
+			if _, ok := existing[id]; ok {
+				continue
+			}
+			if _, ok := unions[id]; ok {
+				continue
+			}
+			if _, ok := queued[id]; ok {
+				continue
+			}
+			queued[id] = struct{}{}
+			pending = append(pending, id)
+		}
+	}
+	for _, union := range unions {
+		for _, variant := range union.Variants {
+			for _, field := range variant.Fields {
+				enqueue(field.GoType)
+			}
+		}
+	}
+	for len(pending) > 0 {
+		name := pending[0]
+		pending = pending[1:]
+		raw, ok := defs[name]
+		if !ok {
+			return nil, fmt.Errorf("supplemental type %s: definition not found in schema export", name)
+		}
+		source, fieldTypes, err := renderSupplementalDefinition(name, raw)
+		if err != nil {
+			return nil, err
+		}
+		rendered[name] = source
+		for _, fieldType := range fieldTypes {
+			enqueue(fieldType)
+		}
+	}
+	return rendered, nil
+}
+
+// renderSupplementalDefinition renders one referenced definition: a string
+// enum becomes a named string type with constants, an object becomes a
+// struct via the variant field mappers, and a bare additionalProperties
+// object becomes a named map. Anything else fails generation.
+func renderSupplementalDefinition(name string, raw json.RawMessage) (string, []string, error) {
+	var def struct {
+		Type                 any                        `json:"type"`
+		Enum                 []any                      `json:"enum"`
+		Properties           map[string]json.RawMessage `json:"properties"`
+		Required             []string                   `json:"required"`
+		AdditionalProperties json.RawMessage            `json:"additionalProperties"`
+	}
+	if err := json.Unmarshal(raw, &def); err != nil {
+		return "", nil, fmt.Errorf("supplemental type %s: decode definition: %w", name, err)
+	}
+
+	var b strings.Builder
+	if len(def.Enum) > 0 {
+		fmt.Fprintf(&b, "// %s enumerates the schema's %s values.\ntype %s string\n\nconst (\n", name, name, name)
+		for _, value := range def.Enum {
+			text, ok := value.(string)
+			if !ok {
+				return "", nil, fmt.Errorf("supplemental type %s: non-string enum value %v", name, value)
+			}
+			fmt.Fprintf(&b, "\t%s%s %s = %q\n", name, methodBaseName(text), name, text)
+		}
+		b.WriteString(")\n\n")
+		return b.String(), nil, nil
+	}
+
+	typeName, _ := def.Type.(string)
+	if typeName == "object" && len(def.Properties) > 0 {
+		requiredSet := make(map[string]struct{}, len(def.Required))
+		for _, field := range def.Required {
+			requiredSet[field] = struct{}{}
+		}
+		names := make([]string, 0, len(def.Properties))
+		for propertyName := range def.Properties {
+			names = append(names, propertyName)
+		}
+		sort.Strings(names)
+		var fieldTypes []string
+		fmt.Fprintf(&b, "// %s mirrors the schema definition of the same name.\ntype %s struct {\n", name, name)
+		for _, propertyName := range names {
+			goType, err := variantFieldGoType(name, "definition", propertyName, def.Properties[propertyName])
+			if err != nil {
+				return "", nil, err
+			}
+			fieldTypes = append(fieldTypes, goType)
+			tag := propertyName
+			if _, isRequired := requiredSet[propertyName]; !isRequired {
+				tag += ",omitempty,omitzero"
+			}
+			fmt.Fprintf(&b, "\t%s %s `json:\"%s\"`\n", exportedFieldName(propertyName), goType, tag)
+		}
+		b.WriteString("}\n\n")
+		return b.String(), fieldTypes, nil
+	}
+	if typeName == "object" && len(def.AdditionalProperties) > 0 {
+		valueType, err := variantFieldGoType(name, "definition", "additionalProperties", def.AdditionalProperties)
+		if err != nil {
+			return "", nil, err
+		}
+		fmt.Fprintf(&b, "// %s mirrors the schema definition of the same name.\ntype %s map[string]%s\n\n", name, name, valueType)
+		return b.String(), []string{valueType}, nil
+	}
+	if typeName == "string" {
+		fmt.Fprintf(&b, "// %s mirrors the schema definition of the same name.\ntype %s string\n\n", name, name)
+		return b.String(), nil, nil
+	}
+	return "", nil, fmt.Errorf("supplemental type %s has unsupported schema %s", name, string(raw))
+}
+
+// exportedFieldName converts a JSON property name to an exported Go field
+// name, fixing trailing initialisms to match the go-jsonschema-generated
+// structs in the same package (threadId -> ThreadID, not ThreadId).
+func exportedFieldName(jsonName string) string {
+	name := methodBaseName(jsonName)
+	for suffix, fixed := range map[string]string{"Id": "ID", "Ids": "IDs", "Url": "URL", "Uri": "URI"} {
+		if strings.HasSuffix(name, suffix) {
+			return name[:len(name)-len(suffix)] + fixed
+		}
+	}
+	return name
+}
+
+// isExportedGoIdentifier reports whether s is usable verbatim as an exported
+// Go type name (ASCII letters/digits/underscore, starting with an uppercase
+// letter).
+func isExportedGoIdentifier(s string) bool {
+	if s == "" || !(s[0] >= 'A' && s[0] <= 'Z') {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || (i > 0 && c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// variantFieldGoType maps a variant property schema onto a Go type.
+//
+// Supported schema idioms (how schemars encodes the Rust field types):
+//
+//	{"$ref": X}                                   -> X
+//	{"allOf": [{"$ref": X}], "default": ...}      -> X
+//	{"anyOf": [X, {"type": "null"}]}              -> *mapped(X)        (Option<T>)
+//	true                                          -> json.RawMessage   (serde_json::Value)
+//	inline string enum                            -> string
+//	string / boolean / integer / number           -> string / bool / int / float64
+//	{"type": "array", "items": X}                 -> []mapped(X); items true or absent -> []json.RawMessage
+//	{"type": "object", "additionalProperties": X} -> map[string]mapped(X)
+//	{"type": ["X", "null"]}                       -> *primitive, or a plain slice for nullable arrays
+//
+// Anything else fails generation loudly, so a new upstream idiom is a
+// deliberate mapping addition here — never a silent fallback to raw JSON.
+func variantFieldGoType(union, kind, field string, raw json.RawMessage) (string, error) {
+	// A literal `true` schema means "any value" — the honest Go type for
+	// free-form JSON is RawMessage. (`false` never appears as a field schema.)
+	if trimmed := strings.TrimSpace(string(raw)); trimmed == "true" {
+		return "json.RawMessage", nil
+	}
+	var property struct {
+		Type  any    `json:"type"`
+		Ref   string `json:"$ref"`
+		AllOf []struct {
+			Ref string `json:"$ref"`
+		} `json:"allOf"`
+		AnyOf                []json.RawMessage `json:"anyOf"`
+		Items                json.RawMessage   `json:"items"`
+		AdditionalProperties json.RawMessage   `json:"additionalProperties"`
+		Enum                 []any             `json:"enum"`
+	}
+	if err := json.Unmarshal(raw, &property); err != nil {
+		return "", fmt.Errorf("expand union %s variant %s: decode field %s: %w", union, kind, field, err)
+	}
+	// anyOf[X, null] nullability: recurse on X and pointer-ize value kinds.
+	// Slices and RawMessage are already nilable — no double indirection.
+	if len(property.AnyOf) == 2 {
+		var nonNull json.RawMessage
+		nulls := 0
+		for _, entry := range property.AnyOf {
+			var t struct {
+				Type string `json:"type"`
+			}
+			if json.Unmarshal(entry, &t) == nil && t.Type == "null" {
+				nulls++
+				continue
+			}
+			nonNull = entry
+		}
+		if nulls == 1 && nonNull != nil {
+			inner, err := variantFieldGoType(union, kind, field, nonNull)
+			if err != nil {
+				return "", err
+			}
+			if strings.HasPrefix(inner, "[]") || strings.HasPrefix(inner, "*") || inner == "json.RawMessage" {
+				return inner, nil
+			}
+			return "*" + inner, nil
+		}
+	}
+	if property.Ref != "" {
+		return refName(property.Ref), nil
+	}
+	if len(property.AllOf) == 1 && property.AllOf[0].Ref != "" {
+		return refName(property.AllOf[0].Ref), nil
+	}
+	if len(property.Enum) > 0 {
+		return "string", nil
+	}
+	primitive := func(t string) (string, bool) {
+		switch t {
+		case "string":
+			return "string", true
+		case "boolean":
+			return "bool", true
+		case "integer":
+			return "int", true
+		case "number":
+			return "float64", true
+		}
+		return "", false
+	}
+	// Array elements and map values are schemas themselves — recurse.
+	elemType := func(elem json.RawMessage) (string, error) {
+		return variantFieldGoType(union, kind, field, elem)
+	}
+
+	switch t := property.Type.(type) {
+	case string:
+		if t == "array" {
+			// Omitted items means unconstrained elements per JSON Schema.
+			if len(property.Items) == 0 {
+				return "[]json.RawMessage", nil
+			}
+			elem, err := elemType(property.Items)
+			if err != nil {
+				return "", err
+			}
+			return "[]" + elem, nil
+		}
+		if t == "object" && len(property.AdditionalProperties) > 0 {
+			value, err := elemType(property.AdditionalProperties)
+			if err != nil {
+				return "", err
+			}
+			return "map[string]" + value, nil
+		}
+		if mapped, ok := primitive(t); ok {
+			return mapped, nil
+		}
+	case []any:
+		// ["X","null"] nullability: pointer to the non-null primitive, or a
+		// plain slice for nullable arrays (slices are already nilable).
+		if len(t) == 2 {
+			base, other := "", ""
+			for _, entry := range t {
+				s, _ := entry.(string)
+				if s == "null" {
+					other = s
+					continue
+				}
+				base = s
+			}
+			if other == "null" && base != "" {
+				if base == "array" {
+					if len(property.Items) == 0 {
+						return "[]json.RawMessage", nil
+					}
+					elem, err := elemType(property.Items)
+					if err != nil {
+						return "", err
+					}
+					return "[]" + elem, nil
+				}
+				if mapped, ok := primitive(base); ok {
+					return "*" + mapped, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("expand union %s variant %s: field %s has unsupported schema %s", union, kind, field, string(raw))
+}
+
+func renderDiscriminatedUnionTypes(unions map[string]discriminatedUnion, supplements map[string]string, codexCommit string) []byte {
 	if len(unions) == 0 {
 		return nil
 	}
@@ -424,9 +864,111 @@ func renderDiscriminatedUnionTypes(unions map[string]discriminatedUnion, codexCo
 	sort.Strings(names)
 	for _, name := range names {
 		union := unions[name]
+		if len(union.Variants) > 0 {
+			renderExpandedDiscriminatedUnion(&b, union)
+			continue
+		}
 		renderDiscriminatedUnion(&b, union.Name, union.Discriminator, union.Kinds, union.Required)
 	}
+
+	if len(supplements) > 0 {
+		b.WriteString("// Supplemental definitions referenced by union variants. They are\n")
+		b.WriteString("// defined only in schema files whose roots are unions, which the\n")
+		b.WriteString("// struct generator does not process.\n\n")
+		supplementNames := make([]string, 0, len(supplements))
+		for name := range supplements {
+			supplementNames = append(supplementNames, name)
+		}
+		sort.Strings(supplementNames)
+		for _, name := range supplementNames {
+			b.WriteString(supplements[name])
+		}
+	}
 	return []byte(b.String())
+}
+
+// renderExpandedDiscriminatedUnion renders a payload union as a sum type:
+// one exported struct per variant plus exported pointer fields carrying the
+// typed payload (construct with exactly one set).
+// The opaque wrapper's behaviors are retained — NewX, Kind, RawJSON,
+// IsKnown, lossless round-tripping, and unknown-kind tolerance.
+func renderExpandedDiscriminatedUnion(b *strings.Builder, union discriminatedUnion) {
+	name, discriminator := union.Name, union.Discriminator
+	fmt.Fprintf(b, "// %sKind identifies a known %s variant.\n", name, name)
+	fmt.Fprintf(b, "type %sKind string\n\nconst (\n", name)
+	for _, kind := range union.Kinds {
+		fmt.Fprintf(b, "\t%sKind%s %sKind = %q\n", name, methodBaseName(kind), name, kind)
+	}
+	b.WriteString(")\n\n")
+
+	for _, variant := range union.Variants {
+		fmt.Fprintf(b, "// %s is the %q variant of %s; the %q discriminator is added during marshaling.\n", variant.TypeName, variant.Kind, name, discriminator)
+		fmt.Fprintf(b, "type %s struct {\n", variant.TypeName)
+		for _, field := range variant.Fields {
+			tag := field.JSONName
+			if !field.Required {
+				tag += ",omitempty,omitzero"
+			}
+			fmt.Fprintf(b, "\t%s %s `json:\"%s\"`\n", field.GoName, field.GoType, tag)
+		}
+		b.WriteString("}\n\n")
+	}
+
+	fmt.Fprintf(b, "// %s is a discriminated union. Construct it with exactly one variant\n// field set. Unmarshaled values also retain the raw payload and tolerate\n// unknown %q values (see Kind and IsKnown).\n", name, discriminator)
+	fmt.Fprintf(b, "type %s struct {\n", name)
+	for _, variant := range union.Variants {
+		fmt.Fprintf(b, "\t%s *%s\n", methodBaseName(variant.Kind), variant.TypeName)
+	}
+	fmt.Fprintf(b, "\n\tkind %sKind\n\traw  json.RawMessage\n}\n\n", name)
+
+	fmt.Fprintf(b, "// New%s validates the discriminator and wraps a JSON-marshalable %s value.\n", name, name)
+	fmt.Fprintf(b, "func New%s(value any) (%s, error) { data, err := json.Marshal(value); if err != nil { return %s{}, err }; var result %s; err = json.Unmarshal(data, &result); return result, err }\n\n", name, name, name, name)
+
+	fmt.Fprintf(b, "func (value *%s) UnmarshalJSON(data []byte) error {\n", name)
+	fmt.Fprintf(b, "\tkind, raw, err := decodeDiscriminatedUnion(data, %q)\n", discriminator)
+	fmt.Fprintf(b, "\tif err != nil { return fmt.Errorf(\"decode %s: %%w\", err) }\n", name)
+	fmt.Fprintf(b, "\t*value = %s{kind: %sKind(kind), raw: raw}\n", name, name)
+	fmt.Fprintf(b, "\tswitch %sKind(kind) {\n", name)
+	for _, variant := range union.Variants {
+		fmt.Fprintf(b, "\tcase %sKind%s:\n", name, methodBaseName(variant.Kind))
+		if fields := union.Required[variant.Kind]; len(fields) > 0 {
+			fmt.Fprintf(b, "\t\tif err := requireDiscriminatedUnionFields(raw, %q, kind", name)
+			for _, field := range fields {
+				fmt.Fprintf(b, ", %q", field)
+			}
+			b.WriteString("); err != nil { return err }\n")
+		}
+		fmt.Fprintf(b, "\t\tvar variant %s\n\t\tif err := json.Unmarshal(raw, &variant); err != nil { return fmt.Errorf(\"decode %s variant %s: %%w\", err) }\n\t\tvalue.%s = &variant\n", variant.TypeName, name, variant.Kind, methodBaseName(variant.Kind))
+	}
+	b.WriteString("\t}\n\treturn nil\n}\n\n")
+
+	fmt.Fprintf(b, "func (value %s) MarshalJSON() ([]byte, error) {\n", name)
+	b.WriteString("\tif len(value.raw) > 0 { return append([]byte(nil), value.raw...), nil }\n")
+	fmt.Fprintf(b, "\tvar payload any\n\tvar kind %sKind\n\tcount := 0\n", name)
+	for _, variant := range union.Variants {
+		fieldName := methodBaseName(variant.Kind)
+		fmt.Fprintf(b, "\tif value.%s != nil { payload = value.%s; kind = %sKind%s; count++ }\n", fieldName, fieldName, name, fieldName)
+	}
+	b.WriteString("\tif count == 0 { return []byte(\"null\"), nil }\n")
+	fmt.Fprintf(b, "\tif count > 1 { return nil, fmt.Errorf(\"%s: %%d variant fields set, want exactly one\", count) }\n", name)
+	b.WriteString("\tdata, err := json.Marshal(payload)\n\tif err != nil { return nil, err }\n")
+	b.WriteString("\tvar object map[string]any\n\tif err := json.Unmarshal(data, &object); err != nil { return nil, err }\n")
+	b.WriteString("\tif object == nil { object = map[string]any{} }\n")
+	fmt.Fprintf(b, "\tobject[%q] = string(kind)\n\treturn json.Marshal(object)\n}\n\n", discriminator)
+
+	fmt.Fprintf(b, "// Kind returns the payload discriminator, including unknown future values.\nfunc (value %s) Kind() %sKind {\n\tif value.kind != \"\" {\n\t\treturn value.kind\n\t}\n", name, name)
+	for _, variant := range union.Variants {
+		fmt.Fprintf(b, "\tif value.%s != nil { return %sKind%s }\n", methodBaseName(variant.Kind), name, methodBaseName(variant.Kind))
+	}
+	b.WriteString("\treturn \"\"\n}\n\n")
+
+	fmt.Fprintf(b, "// RawJSON returns a copy of the unmarshaled union payload, if any.\nfunc (value %s) RawJSON() json.RawMessage { return append(json.RawMessage(nil), value.raw...) }\n\n", name)
+
+	fmt.Fprintf(b, "// IsKnown reports whether the discriminator was present in the generation schema.\nfunc (value %s) IsKnown() bool { switch value.Kind() {\n", name)
+	for _, kind := range union.Kinds {
+		fmt.Fprintf(b, "\tcase %sKind%s:\n\t\treturn true\n", name, methodBaseName(kind))
+	}
+	b.WriteString("\tdefault:\n\t\treturn false\n\t}\n}\n\n")
 }
 
 func renderDiscriminatedUnion(b *strings.Builder, name, discriminator string, kinds []string, required map[string][]string) {
