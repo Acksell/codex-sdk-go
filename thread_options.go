@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"encoding/json"
 	"errors"
 
 	"github.com/pmenglund/codex-sdk-go/protocol"
@@ -13,21 +12,19 @@ type ThreadStartOptions struct {
 	ModelProvider string
 	ServiceTier   string
 	Cwd           string
-	// ApprovalPolicy is marshaled as JSON and sent as "approvalPolicy".
-	// Prefer ApprovalPolicy* constants for simple policies.
-	ApprovalPolicy any
-	// SandboxPolicy is marshaled as JSON and sent as "sandbox".
-	// Prefer SandboxMode* constants for simple policies.
-	SandboxPolicy         any
+	// ApprovalPolicy is the simple approval-policy preset; empty keeps the
+	// server default. For the granular form set ApprovalGranular instead
+	// (exactly one of the two).
+	ApprovalPolicy ApprovalPolicy
+	// ApprovalGranular is the granular approval-policy object.
+	ApprovalGranular *protocol.GranularAskForApproval
+	// Sandbox is the sandbox mode preset; empty keeps the server default.
+	Sandbox               SandboxMode
 	Config                map[string]any
 	ServiceName           string
 	BaseInstructions      string
 	DeveloperInstructions string
 	Ephemeral             *bool
-	// ExperimentalRawEvents is retained for source compatibility, but the current
-	// app-server protocol no longer supports this option. Setting it returns an
-	// error from toParams.
-	ExperimentalRawEvents bool
 }
 
 func (o ThreadStartOptions) toParams() (protocol.ThreadStartParams, error) {
@@ -44,15 +41,14 @@ func (o ThreadStartOptions) toParams() (protocol.ThreadStartParams, error) {
 	if o.Cwd != "" {
 		params.Cwd = stringPtr(o.Cwd)
 	}
-	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", o.ApprovalPolicy); err != nil {
+	if policy, err := approvalPolicyParam(o.ApprovalPolicy, o.ApprovalGranular); err != nil {
 		return params, err
 	} else if policy != nil {
 		params.ApprovalPolicy = policy
 	}
-	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.SandboxPolicy); err != nil {
-		return params, err
-	} else if mode != nil {
-		params.Sandbox = mode
+	if o.Sandbox != "" {
+		mode := o.Sandbox
+		params.Sandbox = &mode
 	}
 	if o.Config != nil {
 		config := o.Config
@@ -68,39 +64,39 @@ func (o ThreadStartOptions) toParams() (protocol.ThreadStartParams, error) {
 		params.DeveloperInstructions = stringPtr(o.DeveloperInstructions)
 	}
 	params.Ephemeral = o.Ephemeral
-	if o.ExperimentalRawEvents {
-		return params, errors.New("experimental raw events are no longer supported by the current app-server protocol")
-	}
 	return params, nil
 }
 
-// ThreadResumeHistoryElem keeps the old unstable history field compilable for
-// callers, but the current app-server protocol no longer accepts history-based
-// thread resume.
-type ThreadResumeHistoryElem = json.RawMessage
+// approvalPolicyParam composes the wire approval policy from the flattened
+// preset/granular option pair; at most one may be set.
+func approvalPolicyParam(preset ApprovalPolicy, granular *protocol.GranularAskForApproval) (*protocol.AskForApproval, error) {
+	switch {
+	case preset != "" && granular != nil:
+		return nil, errors.New("approvalPolicy: set either the preset or ApprovalGranular, not both")
+	case preset != "":
+		return &protocol.AskForApproval{Preset: preset}, nil
+	case granular != nil:
+		return &protocol.AskForApproval{Granular: granular}, nil
+	}
+	return nil, nil
+}
 
 // ThreadResumeOptions configures a thread/resume request.
 type ThreadResumeOptions struct {
 	// ThreadID resumes a persisted thread by id.
-	ThreadID string
-	// History is retained for source compatibility, but the current app-server
-	// protocol no longer supports history-based resume. Passing History returns an
-	// error from toParams.
-	History []ThreadResumeHistoryElem
-	// Path is retained for source compatibility, but the current app-server
-	// protocol no longer supports path-based resume. Passing Path returns an error
-	// from toParams.
-	Path          string
+	ThreadID      string
 	Model         string
 	ModelProvider string
 	ServiceTier   string
 	Cwd           string
-	// ApprovalPolicy is marshaled as JSON and sent as "approvalPolicy".
-	// Prefer ApprovalPolicy* constants for simple policies.
-	ApprovalPolicy any
-	// Sandbox is marshaled as JSON and sent as "sandbox".
-	// Prefer SandboxMode* constants for simple policies.
-	Sandbox               any
+	// ApprovalPolicy is the simple approval-policy preset; empty keeps the
+	// server default. For the granular form set ApprovalGranular instead
+	// (exactly one of the two).
+	ApprovalPolicy ApprovalPolicy
+	// ApprovalGranular is the granular approval-policy object.
+	ApprovalGranular *protocol.GranularAskForApproval
+	// Sandbox is the sandbox mode preset; empty keeps the server default.
+	Sandbox               SandboxMode
 	Config                map[string]any
 	BaseInstructions      string
 	DeveloperInstructions string
@@ -112,12 +108,6 @@ func (o ThreadResumeOptions) toParams() (protocol.ThreadResumeParams, error) {
 		return params, errors.New("thread id is required")
 	}
 	params.ThreadID = o.ThreadID
-	if len(o.History) > 0 {
-		return params, errors.New("thread resume history is no longer supported by the current app-server protocol")
-	}
-	if o.Path != "" {
-		return params, errors.New("thread resume path is no longer supported by the current app-server protocol")
-	}
 	if o.Model != "" {
 		params.Model = stringPtr(o.Model)
 	}
@@ -130,15 +120,14 @@ func (o ThreadResumeOptions) toParams() (protocol.ThreadResumeParams, error) {
 	if o.Cwd != "" {
 		params.Cwd = stringPtr(o.Cwd)
 	}
-	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", o.ApprovalPolicy); err != nil {
+	if policy, err := approvalPolicyParam(o.ApprovalPolicy, o.ApprovalGranular); err != nil {
 		return params, err
 	} else if policy != nil {
 		params.ApprovalPolicy = policy
 	}
-	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.Sandbox); err != nil {
-		return params, err
-	} else if mode != nil {
-		params.Sandbox = mode
+	if o.Sandbox != "" {
+		mode := o.Sandbox
+		params.Sandbox = &mode
 	}
 	if o.Config != nil {
 		config := o.Config

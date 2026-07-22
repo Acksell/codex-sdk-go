@@ -27,7 +27,7 @@ func TestThreadStartOptionsToParams(t *testing.T) {
 		ServiceTier:           "priority",
 		Cwd:                   "/tmp/project",
 		ApprovalPolicy:        "never",
-		SandboxPolicy:         SandboxModeReadOnly,
+		Sandbox:               SandboxModeReadOnly,
 		Config:                map[string]any{"foo": "bar"},
 		ServiceName:           "codex-sdk-go",
 		BaseInstructions:      "base",
@@ -56,13 +56,6 @@ func TestThreadStartOptionsToParams(t *testing.T) {
 	assertEqual(t, "baseInstructions", params.BaseInstructions, stringPtr("base"))
 	assertEqual(t, "developerInstructions", params.DeveloperInstructions, stringPtr("dev"))
 	assertEqual(t, "ephemeral", params.Ephemeral, &ephemeral)
-}
-
-func TestThreadStartOptionsRejectExperimentalRawEvents(t *testing.T) {
-	_, err := (ThreadStartOptions{ExperimentalRawEvents: true}).toParams()
-	if err == nil {
-		t.Fatalf("expected experimental raw events error")
-	}
 }
 
 func TestThreadResumeOptionsToParams(t *testing.T) {
@@ -108,32 +101,12 @@ func TestThreadResumeOptionsRejectEmptyThreadID(t *testing.T) {
 	}
 }
 
-func TestThreadResumeOptionsRejectHistory(t *testing.T) {
-	_, err := (ThreadResumeOptions{
-		ThreadID: "thr_123",
-		History:  []ThreadResumeHistoryElem{MustJSON("h1")},
-	}).toParams()
-	if err == nil {
-		t.Fatalf("expected history resume error")
-	}
-}
-
-func TestThreadResumeOptionsRejectPath(t *testing.T) {
-	_, err := (ThreadResumeOptions{
-		ThreadID: "thr_123",
-		Path:     "/tmp/rollout",
-	}).toParams()
-	if err == nil {
-		t.Fatalf("expected path resume error")
-	}
-}
-
 func TestBuildTurnParams(t *testing.T) {
 	opts := &TurnOptions{
 		ClientUserMessageID: "msg_123",
 		Cwd:                 "/tmp",
 		ApprovalPolicy:      "never",
-		SandboxPolicy:       map[string]any{"type": "readOnly"},
+		SandboxPolicy:       &protocol.SandboxPolicy{ReadOnly: &protocol.ReadOnlySandboxPolicy{}},
 		Model:               "gpt-test",
 		ServiceTier:         "priority",
 		Effort:              "medium",
@@ -162,13 +135,6 @@ func TestBuildTurnParams(t *testing.T) {
 	short := protocol.ReasoningSummary("short")
 	assertEqual(t, "summary", params.Summary, &short)
 	assertRawEqual(t, "outputSchema", params.OutputSchema, MustJSON(map[string]any{"type": "object"}))
-}
-
-func TestBuildTurnParamsRejectCollaborationMode(t *testing.T) {
-	_, err := buildTurnParams("thr_123", []Input{TextInput("hello")}, &TurnOptions{CollaborationMode: "default"})
-	if err == nil {
-		t.Fatalf("expected collaboration mode error")
-	}
 }
 
 func TestBuildTurnParamsRejectInvalidInputs(t *testing.T) {
@@ -233,16 +199,16 @@ func TestJSONHelpers(t *testing.T) {
 func TestStartThreadInvalidJSONOptions(t *testing.T) {
 	ctx := context.Background()
 	c := &Codex{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if _, err := c.StartThread(ctx, ThreadStartOptions{ApprovalPolicy: json.RawMessage("{bad")}); err == nil {
-		t.Fatalf("expected error for invalid approval policy")
+	if _, err := c.StartThread(ctx, ThreadStartOptions{ApprovalPolicy: ApprovalPolicyNever, ApprovalGranular: &protocol.GranularAskForApproval{}}); err == nil {
+		t.Fatalf("expected conflicting approval options error")
 	}
 }
 
 func TestResumeThreadInvalidJSONOptions(t *testing.T) {
 	ctx := context.Background()
 	c := &Codex{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if _, err := c.ResumeThread(ctx, ThreadResumeOptions{ThreadID: "thr_123", ApprovalPolicy: json.RawMessage("{bad")}); err == nil {
-		t.Fatalf("expected error for invalid approval policy")
+	if _, err := c.ResumeThread(ctx, ThreadResumeOptions{ThreadID: "thr_123", ApprovalPolicy: ApprovalPolicyNever, ApprovalGranular: &protocol.GranularAskForApproval{}}); err == nil {
+		t.Fatalf("expected conflicting approval options error")
 	}
 }
 
@@ -255,8 +221,8 @@ func TestRunStreamedInvalidJSONOptions(t *testing.T) {
 	defer client.Close()
 
 	thread := &Thread{client: client.Client(), id: "thr_123", logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	if _, err := thread.RunStreamed(ctx, []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: json.RawMessage("{bad")}); err == nil {
-		t.Fatalf("expected error for invalid approval policy")
+	if _, err := thread.RunStreamed(ctx, []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: ApprovalPolicyNever, ApprovalGranular: &protocol.GranularAskForApproval{}}); err == nil {
+		t.Fatalf("expected conflicting approval options error")
 	}
 }
 

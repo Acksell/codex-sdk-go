@@ -9,7 +9,7 @@ import (
 )
 
 func TestThreadParamsTypedSandbox(t *testing.T) {
-	params, err := ThreadStartOptions{SandboxPolicy: SandboxModeReadOnly}.toParams()
+	params, err := ThreadStartOptions{Sandbox: SandboxModeReadOnly}.toParams()
 	if err != nil {
 		t.Fatalf("toParams: %v", err)
 	}
@@ -24,17 +24,8 @@ func TestThreadParamsTypedSandbox(t *testing.T) {
 		t.Errorf("wire = %s", wire)
 	}
 
-	// Plain strings keep working through the any-typed option.
-	resume, err := ThreadResumeOptions{ThreadID: "t", Sandbox: "workspace-write"}.toParams()
-	if err != nil {
-		t.Fatalf("toParams: %v", err)
-	}
-	if resume.Sandbox == nil || *resume.Sandbox != protocol.SandboxModeWorkspaceWrite {
-		t.Fatalf("Sandbox = %v", resume.Sandbox)
-	}
-
 	// Unset stays omitted.
-	resume, err = ThreadResumeOptions{ThreadID: "t"}.toParams()
+	resume, err := ThreadResumeOptions{ThreadID: "t"}.toParams()
 	if err != nil {
 		t.Fatalf("toParams: %v", err)
 	}
@@ -47,24 +38,33 @@ func TestThreadParamsTypedSandbox(t *testing.T) {
 	}
 }
 
-func TestTurnParamsTypedEffort(t *testing.T) {
-	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{Effort: ReasoningEffortLow})
+func TestTurnParamsTypedEffortAndSummary(t *testing.T) {
+	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		Effort:  ReasoningEffortLow,
+		Summary: ReasoningSummaryConcise,
+	})
 	if err != nil {
 		t.Fatalf("buildTurnParams: %v", err)
 	}
-	if params.Effort == nil || *params.Effort != protocol.ReasoningEffort("low") {
+	if params.Effort == nil || *params.Effort != ReasoningEffortLow {
 		t.Fatalf("Effort = %v", params.Effort)
 	}
+	if params.Summary == nil || *params.Summary != ReasoningSummaryConcise {
+		t.Fatalf("Summary = %v", params.Summary)
+	}
 
-	// A value that cannot be an effort fails loudly instead of passing
-	// through as raw bytes.
-	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{Effort: map[string]any{"x": 1}}); err == nil {
-		t.Error("non-string effort accepted, want error")
+	// Empty selections stay omitted.
+	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{})
+	if err != nil {
+		t.Fatalf("buildTurnParams: %v", err)
+	}
+	if params.Effort != nil || params.Summary != nil {
+		t.Errorf("unset effort/summary = %v %v, want nil", params.Effort, params.Summary)
 	}
 }
 
-func TestTurnParamsTypedApprovalPolicy(t *testing.T) {
-	// A facade constant string converts to the preset form.
+func TestApprovalPolicyFlattenedComposition(t *testing.T) {
+	// Preset form.
 	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: ApprovalPolicyNever})
 	if err != nil {
 		t.Fatalf("buildTurnParams: %v", err)
@@ -73,29 +73,30 @@ func TestTurnParamsTypedApprovalPolicy(t *testing.T) {
 		t.Fatalf("ApprovalPolicy = %+v", params.ApprovalPolicy)
 	}
 
-	// A granular object converts to the granular form.
-	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
-		ApprovalPolicy: map[string]any{"granular": map[string]any{
-			"mcp_elicitations": true, "rules": true, "sandbox_approval": false,
-		}},
-	})
+	// Granular form.
+	granular := &protocol.GranularAskForApproval{Rules: true, SandboxApproval: true, McpElicitations: true}
+	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{ApprovalGranular: granular})
 	if err != nil {
 		t.Fatalf("buildTurnParams: %v", err)
 	}
-	if params.ApprovalPolicy == nil || params.ApprovalPolicy.Granular == nil || !params.ApprovalPolicy.Granular.Rules {
+	if params.ApprovalPolicy == nil || params.ApprovalPolicy.Granular != granular {
 		t.Fatalf("ApprovalPolicy = %+v", params.ApprovalPolicy)
 	}
 
-	// Garbage fails at build time, not at the server.
-	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{ApprovalPolicy: 42}); err == nil {
-		t.Error("numeric approval policy accepted, want error")
+	// Setting both is the one remaining runtime error — everything else
+	// this file used to test is now a compile error.
+	_, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
+		ApprovalPolicy:   ApprovalPolicyNever,
+		ApprovalGranular: granular,
+	})
+	if err == nil {
+		t.Error("preset+granular accepted, want conflict error")
 	}
 }
 
 func TestTurnParamsTypedSandboxPolicy(t *testing.T) {
-	// Typed union construction flows straight through.
 	params, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
-		SandboxPolicy: protocol.SandboxPolicy{WorkspaceWrite: &protocol.WorkspaceWriteSandboxPolicy{NetworkAccess: true}},
+		SandboxPolicy: &protocol.SandboxPolicy{WorkspaceWrite: &protocol.WorkspaceWriteSandboxPolicy{NetworkAccess: true}},
 	})
 	if err != nil {
 		t.Fatalf("buildTurnParams: %v", err)
@@ -103,23 +104,11 @@ func TestTurnParamsTypedSandboxPolicy(t *testing.T) {
 	if params.SandboxPolicy == nil || params.SandboxPolicy.WorkspaceWrite == nil || !params.SandboxPolicy.WorkspaceWrite.NetworkAccess {
 		t.Fatalf("SandboxPolicy = %+v", params.SandboxPolicy)
 	}
-
-	// Tagged maps keep working.
-	params, err = buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
-		SandboxPolicy: map[string]any{"type": "dangerFullAccess"},
-	})
+	wire, err := json.Marshal(params)
 	if err != nil {
-		t.Fatalf("buildTurnParams: %v", err)
+		t.Fatalf("marshal: %v", err)
 	}
-	if params.SandboxPolicy == nil || params.SandboxPolicy.DangerFullAccess == nil {
-		t.Fatalf("SandboxPolicy = %+v", params.SandboxPolicy)
-	}
-
-	// A bare SandboxMode string was never valid on this field (the server
-	// rejects it); it now fails at params-build time with a local error.
-	if _, err := buildTurnParams("t", []Input{TextInput("hi")}, &TurnOptions{
-		SandboxPolicy: SandboxModeWorkspaceWrite,
-	}); err == nil {
-		t.Error("bare mode string accepted, want error")
+	if !strings.Contains(string(wire), `"sandboxPolicy":{"networkAccess":true,"type":"workspaceWrite"}`) {
+		t.Errorf("wire = %s", wire)
 	}
 }

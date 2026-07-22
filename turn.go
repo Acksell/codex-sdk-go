@@ -15,25 +15,25 @@ import (
 type TurnOptions struct {
 	ClientUserMessageID string
 	Cwd                 string
-	// ApprovalPolicy is marshaled as JSON and sent as "approvalPolicy".
-	// Prefer ApprovalPolicy* constants for simple policies.
-	ApprovalPolicy any
-	// SandboxPolicy is marshaled as JSON and sent as "sandboxPolicy".
-	// Prefer SandboxMode* constants for simple policies.
-	SandboxPolicy any
+	// ApprovalPolicy is the simple approval-policy preset; empty keeps the
+	// thread's current policy. For the granular form set ApprovalGranular
+	// instead (exactly one of the two).
+	ApprovalPolicy ApprovalPolicy
+	// ApprovalGranular is the granular approval-policy object.
+	ApprovalGranular *protocol.GranularAskForApproval
+	// SandboxPolicy is the sandbox policy for this and subsequent turns;
+	// nil keeps the thread's current policy. Note this is the tagged policy
+	// object — the turn-level field has no plain-mode form.
+	SandboxPolicy *protocol.SandboxPolicy
 	Model         string
 	ServiceTier   string
-	// Effort is marshaled as JSON and sent as "effort".
-	// Prefer ReasoningEffort* constants for standard values.
-	Effort any
-	// Summary is marshaled as JSON and sent as "summary".
-	Summary any
-	// OutputSchema is marshaled as JSON and sent as "outputSchema".
+	// Effort selects the reasoning effort; empty keeps the default.
+	Effort ReasoningEffort
+	// Summary selects the reasoning-summary mode; empty keeps the default.
+	Summary ReasoningSummary
+	// OutputSchema is a caller-supplied JSON Schema constraining the final
+	// assistant message. Arbitrary by design: any JSON-marshalable value.
 	OutputSchema any
-	// CollaborationMode is retained for source compatibility, but the current
-	// app-server protocol no longer supports this option. Setting it returns an
-	// error from buildTurnParams.
-	CollaborationMode any
 }
 
 // TurnResult aggregates notifications for a completed turn.
@@ -299,43 +299,30 @@ func buildTurnParams(threadID string, inputs []Input, opts *TurnOptions) (protoc
 	if opts.ClientUserMessageID != "" {
 		params.ClientUserMessageID = stringPtr(opts.ClientUserMessageID)
 	}
-	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", opts.ApprovalPolicy); err != nil {
+	if policy, err := approvalPolicyParam(opts.ApprovalPolicy, opts.ApprovalGranular); err != nil {
 		return params, err
 	} else if policy != nil {
 		params.ApprovalPolicy = policy
 	}
-	if policy, err := typedParam[protocol.SandboxPolicy]("sandboxPolicy", opts.SandboxPolicy); err != nil {
-		return params, err
-	} else if policy != nil {
-		params.SandboxPolicy = policy
-	}
+	params.SandboxPolicy = opts.SandboxPolicy
 	if opts.Model != "" {
 		params.Model = stringPtr(opts.Model)
 	}
 	if opts.ServiceTier != "" {
 		params.ServiceTier = stringPtr(opts.ServiceTier)
 	}
-	if effort, err := typedParam[protocol.ReasoningEffort]("effort", opts.Effort); err != nil {
-		return params, err
-	} else if effort != nil {
-		params.Effort = effort
+	if opts.Effort != "" {
+		effort := opts.Effort
+		params.Effort = &effort
 	}
-	if summary, err := typedParam[protocol.ReasoningSummary]("summary", opts.Summary); err != nil {
-		return params, err
-	} else if summary != nil {
-		params.Summary = summary
+	if opts.Summary != "" {
+		summary := opts.Summary
+		params.Summary = &summary
 	}
 	if raw, err := normalizeJSONValue("outputSchema", opts.OutputSchema); err != nil {
 		return params, err
 	} else if raw != nil {
 		params.OutputSchema = raw
 	}
-	if opts.CollaborationMode != nil {
-		if _, err := normalizeJSONValue("collaborationMode", opts.CollaborationMode); err != nil {
-			return params, err
-		}
-		return params, errors.New("collaboration mode is no longer supported by the current app-server protocol")
-	}
-
 	return params, nil
 }

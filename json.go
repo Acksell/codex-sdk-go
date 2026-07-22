@@ -46,25 +46,3 @@ func normalizeJSONValue(label string, value any) (json.RawMessage, error) {
 	}
 	return raw, nil
 }
-
-// typedParam converts a loosely-typed option value into *T via a JSON
-// round-trip: the facade options stay `any` for source compatibility while
-// the protocol params carry real types. A value that doesn't fit T fails
-// loudly instead of passing through as raw bytes.
-func typedParam[T any](label string, value any) (*T, error) {
-	if value == nil {
-		return nil, nil
-	}
-	raw, err := normalizeJSONValue(label, value)
-	if err != nil {
-		return nil, err
-	}
-	if raw == nil {
-		return nil, nil
-	}
-	var out T
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%s: %w", label, err)
-	}
-	return &out, nil
-}
