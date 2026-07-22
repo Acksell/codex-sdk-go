@@ -44,7 +44,8 @@ func TestThreadStartOptionsToParams(t *testing.T) {
 	assertEqual(t, "modelProvider", params.ModelProvider, stringPtr("openai"))
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
-	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
+	never := protocol.AskForApproval{Preset: protocol.AskForApprovalNever}
+	assertEqual(t, "approvalPolicy", params.ApprovalPolicy, &never)
 	readOnly := protocol.SandboxModeReadOnly
 	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
@@ -88,7 +89,8 @@ func TestThreadResumeOptionsToParams(t *testing.T) {
 	assertEqual(t, "modelProvider", params.ModelProvider, stringPtr("openai"))
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
-	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
+	never := protocol.AskForApproval{Preset: protocol.AskForApprovalNever}
+	assertEqual(t, "approvalPolicy", params.ApprovalPolicy, &never)
 	readOnly := protocol.SandboxModeReadOnly
 	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
@@ -148,13 +150,15 @@ func TestBuildTurnParams(t *testing.T) {
 	assertEqual(t, "input", params.Input, []protocol.TurnStartParamsInputElem{TextInput("hello")})
 	assertEqual(t, "clientUserMessageId", params.ClientUserMessageID, stringPtr("msg_123"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp"))
-	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
+	never := protocol.AskForApproval{Preset: protocol.AskForApprovalNever}
+	assertEqual(t, "approvalPolicy", params.ApprovalPolicy, &never)
 	assertRawEqual(t, "sandboxPolicy", params.SandboxPolicy, MustJSON(map[string]any{"type": "readOnly"}))
 	assertEqual(t, "model", params.Model, stringPtr("gpt-test"))
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	medium := protocol.ReasoningEffort("medium")
 	assertEqual(t, "effort", params.Effort, &medium)
-	assertRawEqual(t, "summary", params.Summary, MustJSON("short"))
+	short := protocol.ReasoningSummary("short")
+	assertEqual(t, "summary", params.Summary, &short)
 	assertRawEqual(t, "outputSchema", params.OutputSchema, MustJSON(map[string]any{"type": "object"}))
 }
 

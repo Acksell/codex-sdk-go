@@ -341,8 +341,6 @@ type AppsListParamsLimit *int
 // config.
 type AppsListParamsThreadID *string
 
-type AskForApproval interface{}
-
 // Authentication mode for OpenAI-backed providers.
 type AuthMode interface{}
 
@@ -2390,7 +2388,6 @@ type ReasoningItemReasoningSummary interface{}
 // A summary of the reasoning performed by the model. This can be useful for
 // debugging and understanding the model's reasoning process. See
 // https://platform.openai.com/docs/guides/reasoning?api-mode=responses#reasoning-summaries
-type ReasoningSummary interface{}
 
 type RemoteControlConnectionStatus string
 

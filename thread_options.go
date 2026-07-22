@@ -44,10 +44,10 @@ func (o ThreadStartOptions) toParams() (protocol.ThreadStartParams, error) {
 	if o.Cwd != "" {
 		params.Cwd = stringPtr(o.Cwd)
 	}
-	if raw, err := normalizeJSONValue("approvalPolicy", o.ApprovalPolicy); err != nil {
+	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", o.ApprovalPolicy); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.ApprovalPolicy = raw
+	} else if policy != nil {
+		params.ApprovalPolicy = policy
 	}
 	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.SandboxPolicy); err != nil {
 		return params, err
@@ -130,10 +130,10 @@ func (o ThreadResumeOptions) toParams() (protocol.ThreadResumeParams, error) {
 	if o.Cwd != "" {
 		params.Cwd = stringPtr(o.Cwd)
 	}
-	if raw, err := normalizeJSONValue("approvalPolicy", o.ApprovalPolicy); err != nil {
+	if policy, err := typedParam[protocol.AskForApproval]("approvalPolicy", o.ApprovalPolicy); err != nil {
 		return params, err
-	} else if raw != nil {
-		params.ApprovalPolicy = raw
+	} else if policy != nil {
+		params.ApprovalPolicy = policy
 	}
 	if mode, err := typedParam[protocol.SandboxMode]("sandbox", o.Sandbox); err != nil {
 		return params, err

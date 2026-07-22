@@ -234,7 +234,8 @@ func TestThreadForkOptionsToParams(t *testing.T) {
 	assertEqual(t, "serviceTier", params.ServiceTier, stringPtr("priority"))
 	assertEqual(t, "lastTurnId", params.LastTurnID, stringPtr("turn_123"))
 	assertEqual(t, "cwd", params.Cwd, stringPtr("/tmp/project"))
-	assertRawEqual(t, "approvalPolicy", params.ApprovalPolicy, MustJSON("never"))
+	never := protocol.AskForApproval{Preset: protocol.AskForApprovalNever}
+	assertEqual(t, "approvalPolicy", params.ApprovalPolicy, &never)
 	readOnly := protocol.SandboxModeReadOnly
 	assertEqual(t, "sandbox", params.Sandbox, &readOnly)
 	if params.Config == nil {
